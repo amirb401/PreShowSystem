@@ -1,0 +1,50 @@
+"""Parsing and validation of what the user typed. All identifiers optional, at least one required."""
+import re
+from dataclasses import dataclass, field
+
+from .phone import normalize_israeli_phone
+
+MAX_USERNAMES = 3
+_USERNAME_RE = re.compile(r"[A-Za-z0-9._-]{1,40}")
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+@dataclass
+class ScanInput:
+    name: str = ""
+    phone: str | None = None
+    email: str | None = None
+    usernames: list[str] = field(default_factory=list)
+
+
+def normalize_usernames(raw) -> list[str]:
+    parts = raw if isinstance(raw, list) else str(raw or "").split(",")
+    out: list[str] = []
+    for p in parts:
+        p = str(p).strip()
+        if "/" in p:  # a profile URL: take the last path segment
+            p = [seg for seg in p.split("?")[0].split("/") if seg][-1] if p.strip("/") else ""
+        p = p.lstrip("@")
+        if _USERNAME_RE.fullmatch(p) and p not in out:
+            out.append(p)
+    return out[:MAX_USERNAMES]
+
+
+def parse_scan_input(body: dict) -> ScanInput:
+    if body.get("consent") is not True:
+        raise ValueError("יש לסמן את תיבת האישור")
+    name = str(body.get("name") or "").strip()[:80]
+    phone = None
+    if str(body.get("phone") or "").strip():
+        phone = normalize_israeli_phone(body["phone"])
+        if not phone:
+            raise ValueError("מספר נייד לא תקין (למשל 050-1234567)")
+    email = None
+    if str(body.get("email") or "").strip():
+        email = str(body["email"]).strip().lower()
+        if not _EMAIL_RE.match(email) or len(email) > 254:
+            raise ValueError("כתובת מייל לא תקינה")
+    usernames = normalize_usernames(body.get("usernames") or "")
+    if len(name) < 2 and not phone and not email and not usernames:
+        raise ValueError("יש למלא לפחות פרט אחד: שם, טלפון, מייל או שם משתמש")
+    return ScanInput(name=name if len(name) >= 2 else "", phone=phone, email=email, usernames=usernames)
