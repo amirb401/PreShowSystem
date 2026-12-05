@@ -11,7 +11,7 @@ import httpx
 
 from .analyze import stream_findings
 from .config import Settings
-from .evidence import EvidenceStore, social_candidates
+from .evidence import EvidenceStore, profile_handle, social_candidates
 from .inputs import ScanInput
 from .phone import mask_phone
 from .sources import facebook, google, hibp, holehe_src, instagram, maigret_src
@@ -23,6 +23,21 @@ DEADLINE_S = 110.0        # sources (stages 1-2)
 TOTAL_DEADLINE_S = 170.0  # whole scan including the AI report
 TIMEOUTS = {"google": 15, "email": 60, "accounts": 120, "breaches": 15, "instagram": 120, "facebook": 120}
 IG_CAP = 2
+FB_CAP = 1
+
+
+def filter_confirmed(urls) -> tuple[list[str], list[str]]:
+    """Keep only Instagram/Facebook profile URLs the user confirmed (caps applied)."""
+    ig, fb, seen = [], [], set()
+    for u in urls or []:
+        if not isinstance(u, str) or not u.startswith("https://"):
+            continue
+        for platform, out, cap in (("instagram", ig, IG_CAP), ("facebook", fb, FB_CAP)):
+            h = profile_handle(u, platform)
+            if h and (platform, h) not in seen and len(out) < cap:
+                seen.add((platform, h))
+                out.append(u)
+    return ig, fb
 
 Source = Callable[[dict], Awaitable[SourceResult]]
 
@@ -56,7 +71,8 @@ async def _run_one(key: str, fn: Source, ctx: dict) -> SourceResult:
 
 
 async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
-                   sources: dict[str, Source] | None = None, analyzer=None) -> AsyncIterator[dict]:
+                   sources: dict[str, Source] | None = None, analyzer=None,
+                   confirmed=()) -> AsyncIterator[dict]:
     sources = sources or DEFAULT_SOURCES
     analyzer = analyzer or stream_findings
     store = EvidenceStore()
@@ -116,10 +132,15 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
 
         try:
             # ---- Stage 1
-            ig_urls = [f"https://www.instagram.com/{u}/" for u in inp.usernames][:IG_CAP]
+            conf_ig, conf_fb = filter_confirmed(confirmed)
+            ig_urls = [f"https://www.instagram.com/{u}/" for u in inp.usernames]
+            ig_urls = [u for u in conf_ig if _handle(u) not in {_handle(x) for x in ig_urls}] + ig_urls
+            ig_urls = ig_urls[:IG_CAP]
             starts = [start(k) for k in ("google", "accounts", "email", "breaches")]
             if ig_urls:
                 starts.append(start("instagram", urls=ig_urls, via={u: "provided" for u in ig_urls}))
+            if conf_fb:
+                starts.append(start("facebook", urls=conf_fb, via={u: "provided" for u in conf_fb}))
             for e in starts:
                 yield e
             async for e in drain():
@@ -129,7 +150,7 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             scraped = {_handle(u) for u in ig_urls}
             more_ig = [u for u in social_candidates(store, "instagram", []) if _handle(u) not in scraped]
             more_ig = more_ig[:max(0, IG_CAP - len(ig_urls))]
-            fb = social_candidates(store, "facebook", [])
+            fb = [] if conf_fb else social_candidates(store, "facebook", [])
             via_of = {e.url: e.via for e in store.all()}
             stage2 = []
             if more_ig and loop.time() < deadline:

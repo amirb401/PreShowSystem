@@ -181,3 +181,23 @@ async def test_private_accounts_accumulate(settings):
     evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
     last = [e for e in evs if e["type"] == "places"][-1]
     assert last["private"] == ["dl", "second"]
+
+
+def test_confirmed_filtered():
+    ig, fb = pipeline.filter_confirmed([
+        "https://www.instagram.com/a/", "https://instagram.com/p/post1", "https://evil.com/x", "javascript:alert(1)",
+        "https://www.instagram.com/b/", "https://www.instagram.com/c/", "https://www.facebook.com/dana.levi",
+        "https://www.facebook.com/second", 42])
+    assert ig == ["https://www.instagram.com/a/", "https://www.instagram.com/b/"]
+    assert fb == ["https://www.facebook.com/dana.levi"]
+
+
+async def test_confirmed_ig_and_fb_scraped_in_stage1(settings):
+    srcs, calls = make_sources()
+    evs = await collect(pipeline.run_scan(ScanInput(name="Dana Levi"), [], settings, sources=srcs, analyzer=fake_analyzer,
+                                          confirmed=["https://www.instagram.com/dana.levi/", "https://www.facebook.com/dana.levi"]))
+    running = [e["key"] for e in evs if e["type"] == "source" and e["state"] == "running"]
+    assert running[:6] == ["google", "accounts", "email", "breaches", "instagram", "facebook"]
+    assert calls["instagram"][0]["urls"] == ["https://www.instagram.com/dana.levi/"]
+    assert calls["instagram"][0]["via"] == {"https://www.instagram.com/dana.levi/": "provided"}
+    assert calls["facebook"][0]["urls"] == ["https://www.facebook.com/dana.levi"] and len(calls["facebook"]) == 1

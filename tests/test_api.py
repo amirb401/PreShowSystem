@@ -14,7 +14,7 @@ def client(monkeypatch):
     seen = {}
 
     async def fake_scan(inp, images, settings, **kw):
-        seen["inp"], seen["images"] = inp, images
+        seen["inp"], seen["images"], seen["confirmed"] = inp, images, kw.get("confirmed")
         yield {"type": "status", "text": "x"}
         yield {"type": "done"}
     monkeypatch.setattr(main, "run_scan", fake_scan)
@@ -90,3 +90,21 @@ def test_no_base_http_middleware():
     # BaseHTTPMiddleware hides client disconnects from streaming responses, so scans never get cancelled.
     from starlette.middleware.base import BaseHTTPMiddleware
     assert not any(m.cls is BaseHTTPMiddleware for m in main.app.user_middleware)
+
+
+def test_candidates_route(client, monkeypatch):
+    async def fake_discover(inp, settings, http):
+        return [{"platform": "instagram", "handle": "dana.levi", "score": 80}]
+    monkeypatch.setattr(main, "discover", fake_discover)
+    r = client.post("/api/candidates", headers={"authorization": f"Bearer {token(client)}"})
+    assert r.status_code == 200 and r.json()["candidates"][0]["handle"] == "dana.levi"
+
+
+def test_candidates_requires_token(client):
+    assert client.post("/api/candidates").status_code == 401
+
+
+def test_analyze_passes_confirmed(client):
+    r = client.post("/api/analyze", json={"images": [], "confirmed": ["https://www.instagram.com/dana.levi/"]},
+                    headers={"authorization": f"Bearer {token(client)}"})
+    assert r.status_code == 200 and client.seen["confirmed"] == ["https://www.instagram.com/dana.levi/"]

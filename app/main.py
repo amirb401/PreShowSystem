@@ -9,6 +9,9 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
+import httpx
+
+from .candidates import discover
 from .config import get_settings
 from .inputs import ScanInput, parse_scan_input
 from .phone import mask_phone
@@ -88,14 +91,31 @@ async def start(request: Request):
     return {"ok": True, "token": sign_token({"inp": asdict(inp)}, s.token_secret)}
 
 
+def session_input(request: Request, s) -> ScanInput | None:
+    auth = request.headers.get("authorization", "")
+    session = verify_token(auth.removeprefix("Bearer ").strip(), s.token_secret) if s.token_secret else None
+    return ScanInput(**session["inp"]) if session and "inp" in session else None
+
+
+@app.post("/api/candidates")
+async def candidates_route(request: Request):
+    s = get_settings()
+    inp = session_input(request, s)
+    if not inp:
+        return err("פג תוקף הבדיקה. התחילו מחדש.", 401)
+    async with httpx.AsyncClient() as client:
+        return {"candidates": await discover(inp, s, client)}
+
+
 @app.post("/api/analyze")
 async def analyze(request: Request):
     s = get_settings()
-    auth = request.headers.get("authorization", "")
-    session = verify_token(auth.removeprefix("Bearer ").strip(), s.token_secret) if s.token_secret else None
-    if not session or "inp" not in session:
+    inp = session_input(request, s)
+    if not inp:
         return err("פג תוקף הבדיקה. התחילו מחדש.", 401)
-    images = (await read_json(request)).get("images") or []
+    body = await read_json(request)
+    images = body.get("images") or []
+    confirmed = body.get("confirmed") if isinstance(body.get("confirmed"), list) else []
     if not isinstance(images, list) or len(images) > MAX_IMAGES:
         return err(f"עד {MAX_IMAGES} צילומי מסך", 400)
     total = 0
@@ -105,11 +125,10 @@ async def analyze(request: Request):
         total += len(img["data"])
     if total > MAX_TOTAL_BASE64:
         return err("התמונות גדולות מדי. העלו פחות צילומים.", 413)
-    inp = ScanInput(**session["inp"])
     clean_images = [{"media_type": i["media_type"], "data": i["data"]} for i in images]
 
     async def ndjson():
-        async for event in run_scan(inp, clean_images, s):
+        async for event in run_scan(inp, clean_images, s, confirmed=confirmed[:10]):
             yield json.dumps(event, ensure_ascii=False) + "\n"
 
     return StreamingResponse(ndjson(), media_type="application/x-ndjson; charset=utf-8")
