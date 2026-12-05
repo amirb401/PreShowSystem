@@ -29,14 +29,30 @@ STATIC = Path(__file__).resolve().parent.parent / "static"
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 
-@app.middleware("http")
-async def security_headers(request: Request, call_next):
-    res = await call_next(request)
-    res.headers["X-Frame-Options"] = "DENY"
-    res.headers["Referrer-Policy"] = "no-referrer"
-    res.headers["X-Content-Type-Options"] = "nosniff"
-    res.headers["Cache-Control"] = "no-store"
-    return res
+SECURITY_HEADERS = [(b"x-frame-options", b"DENY"), (b"referrer-policy", b"no-referrer"),
+                    (b"x-content-type-options", b"nosniff"), (b"cache-control", b"no-store")]
+
+
+class SecurityHeaders:
+    """Pure ASGI middleware. (BaseHTTPMiddleware hides client disconnects from the streaming
+    scan, so a closed tab would keep paying for Maigret/Apify/Claude.)"""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                names = {k for k, _ in SECURITY_HEADERS}
+                message["headers"] = [h for h in message.get("headers", []) if h[0].lower() not in names] + SECURITY_HEADERS
+            await send(message)
+        await self.app(scope, receive, send_with_headers)
+
+
+app.add_middleware(SecurityHeaders)
 
 
 def err(msg: str, status: int) -> JSONResponse:

@@ -40,3 +40,23 @@ async def test_posts_call_fails_still_returns_profile(respx_mock, settings, clie
 async def test_skip(client):
     with pytest.raises(SkipSource): await instagram.run(["https://www.instagram.com/me/"], Settings(), client)
     with pytest.raises(SkipSource): await instagram.run([], Settings(apify_token="x"), client)
+
+
+async def test_private_note(respx_mock, settings, client):
+    d = load("ig_details.json"); d[0]["private"] = True
+    mock(respx_mock, d, [])
+    r = await instagram.run(["https://www.instagram.com/me/"], settings, client)
+    assert "פרטי" in r.note
+
+
+async def test_both_calls_fail_raises(respx_mock, settings, client):
+    respx_mock.post(url__startswith=ACTOR).mock(return_value=httpx.Response(402))
+    with pytest.raises(httpx.HTTPError):
+        await instagram.run(["https://www.instagram.com/me/"], settings, client)
+
+
+async def test_via_exact_match(respx_mock, settings, client):
+    d = load("ig_details.json"); d[0]["username"] = "ann"
+    mock(respx_mock, d, [])
+    r = await instagram.run(["https://www.instagram.com/ann/"], settings, client, via={"https://www.instagram.com/joanna/": "phone", "https://www.instagram.com/ann/": "provided"})
+    assert r.evidence[0].via == "provided"

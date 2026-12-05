@@ -48,6 +48,9 @@ class EvidenceStore:
                 old = self._by_url[key]
                 if _VIA_RANK.get(e.via, 0) > _VIA_RANK.get(old.via, 0):
                     old.via = e.via
+                if e.text and e.text not in old.text:  # keep richer content (e.g. Instagram bio after a Google hit)
+                    old.text = f"{old.text} | {e.text}" if old.text else e.text
+                old.meta = {**old.meta, **e.meta}
                 continue
             prefix = PREFIX[e.source]
             self._counters[prefix] = self._counters.get(prefix, 0) + 1

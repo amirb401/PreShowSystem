@@ -29,3 +29,10 @@ def test_post_urls_excluded():
 def test_facebook_cap_and_filter():
     s = EvidenceStore(); s.add([ev("google","https://facebook.com/groups/x", via="phone"), ev("google","https://www.facebook.com/dana.levi", via="phone"), ev("google","https://facebook.com/other", via="email")])
     assert social_candidates(s, "facebook", ["ignored"]) == ["https://www.facebook.com/dana.levi"]
+
+
+def test_duplicate_merges_richer_content():
+    s = EvidenceStore(); s.add([ev("google", "https://www.instagram.com/john/", via="username", text="john on Instagram")])
+    s.add([ev("instagram", "https://www.instagram.com/john/", via="provided", text="bio: PM at Acme", meta={"private": True})])
+    (item,) = s.all()
+    assert "bio: PM at Acme" in item.text and "john on Instagram" in item.text and item.meta["private"] is True

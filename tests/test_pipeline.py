@@ -156,3 +156,28 @@ async def test_missing_anthropic_key_message(settings):
     evs = await collect(pipeline.run_scan(INP, [], Settings(), sources=srcs, analyzer=fake_analyzer))
     err = next(e for e in evs if e["type"] == "error")
     assert "ANTHROPIC_API_KEY" in err["text"] and not any(e["type"] == "fact" for e in evs)
+
+
+async def test_analysis_is_bounded_by_total_deadline(settings, monkeypatch):
+    monkeypatch.setattr(pipeline, "TOTAL_DEADLINE_S", 2.0)
+    srcs, _ = make_sources()
+
+    async def slow(*a):
+        yield {"type": "fact", "text": "first", "url": ""}
+        await asyncio.sleep(5)
+        yield {"type": "fact", "text": "never", "url": ""}
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=slow))
+    texts = [e.get("text") for e in evs if e["type"] == "fact"]
+    assert texts == ["first"] and any(e["type"] == "error" for e in evs) and evs[-1]["type"] == "done"
+
+
+async def test_private_accounts_accumulate(settings):
+    runs = iter([["dl"], ["second"]])
+
+    async def ig(ctx):
+        return SourceResult("instagram", "done", [], 0, extra={"places": [], "private": next(runs)})
+    srcs, _ = make_sources(instagram=ig,
+        google={"result": SourceResult("google", "done", [ev("google", "https://instagram.com/second", via="phone")], 1)})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    last = [e for e in evs if e["type"] == "places"][-1]
+    assert last["private"] == ["dl", "second"]

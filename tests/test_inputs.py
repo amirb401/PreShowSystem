@@ -19,3 +19,7 @@ def test_ok_minimal():
 def test_ok_full():
     s = parse_scan_input({"name": " Dana Levi ", "phone": "050-1234567", "usernames": "@dl", "consent": True})
     assert s.name == "Dana Levi" and s.phone == "+972501234567" and s.usernames == ["dl"]
+
+
+def test_usernames_reject_option_like_and_dedupe_case():
+    assert normalize_usernames("-h, --help, .., ..x, John, john, ok") == ["John", "ok"]

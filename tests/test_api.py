@@ -84,3 +84,9 @@ def test_http_libraries_do_not_log_urls():
     # httpx logs full request URLs (which contain emails/usernames) at INFO
     for name in ("httpx", "httpcore", "anthropic"):
         assert logging.getLogger(name).level >= logging.WARNING  # set explicitly, not inherited
+
+
+def test_no_base_http_middleware():
+    # BaseHTTPMiddleware hides client disconnects from streaming responses, so scans never get cancelled.
+    from starlette.middleware.base import BaseHTTPMiddleware
+    assert not any(m.cls is BaseHTTPMiddleware for m in main.app.user_middleware)

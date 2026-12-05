@@ -359,7 +359,7 @@
     const st = row.lastChild;
     st.className = "st " + (o.state || "");
     if (o.state === "running") st.textContent = "⏳ מחפשים…";
-    else if (o.state === "done") st.textContent = o.count ? `✓ ${o.count} ממצאים` : (o.note ? `✓ ${o.note}` : "✓ לא נמצא כלום");
+    else if (o.state === "done") st.textContent = [o.count ? `✓ ${o.count} ממצאים` : (o.note ? "✓" : "✓ לא נמצא כלום"), o.note].filter(Boolean).join(" · ");
     else if (o.state === "skipped") st.textContent = `— ${o.note || "דילגנו"}`;
     else if (o.state === "failed") st.textContent = o.note === "timeout" ? "⚠️ לקח יותר מדי זמן" : "⚠️ נכשל";
     if (o.key === "breaches" && o.state === "done") $("hibpTip").classList.add("hidden");
@@ -393,7 +393,10 @@
       if (safeUrl(p.url)) li.append(link(p.url, "לפוסט"));
       $("plList").appendChild(li);
     }
-    $("plWrap").classList.toggle("hidden", !(o.items || []).length);
+    for (const u of o.private || []) {
+      $("plList").appendChild(el("li", "muted", `🔒 החשבון @${u} פרטי, אז זר לא רואה את הפוסטים שלו. כל הכבוד!`));
+    }
+    $("plWrap").classList.toggle("hidden", !(o.items || []).length && !(o.private || []).length);
   }
   function addFact(f) {
     const card = el("div", "fact " + f.risk);

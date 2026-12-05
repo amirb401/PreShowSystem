@@ -1,6 +1,7 @@
 """Instagram public profile + recent posts via Apify (places, captions, tagged users)."""
 import asyncio
 import logging
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -14,12 +15,17 @@ ACTOR = "apify~instagram-scraper"
 POSTS_PER_ACCOUNT = 30
 
 
-async def _safe(coro) -> list[dict]:
+async def _safe(coro) -> list[dict] | Exception:
     try:
         return await coro
     except (httpx.HTTPError, ValueError) as e:
         log.warning("Apify instagram call failed: %s", type(e).__name__)
-        return []
+        return e
+
+
+def _handle(url: str) -> str:
+    segs = [s for s in urlsplit(url).path.split("/") if s]
+    return segs[0].lower() if segs else ""
 
 
 async def run(urls: list[str], settings: Settings, client: httpx.AsyncClient, via: dict[str, str] | None = None) -> SourceResult:
@@ -33,12 +39,14 @@ async def run(urls: list[str], settings: Settings, client: httpx.AsyncClient, vi
         _safe(run_actor(ACTOR, {**base, "resultsType": "details", "resultsLimit": 1}, settings.apify_token, client)),
         _safe(run_actor(ACTOR, {**base, "resultsType": "posts", "resultsLimit": POSTS_PER_ACCOUNT}, settings.apify_token, client)),
     )
+    if isinstance(details, Exception) and isinstance(posts, Exception):
+        raise details  # both calls failed (bad token, out of credit, timeout): report the source as failed
+    details = [] if isinstance(details, Exception) else details
+    posts = [] if isinstance(posts, Exception) else posts
+    via_by_handle = {_handle(u): v for u, v in via.items()}
 
     def via_for(username: str) -> str:
-        for u, v in via.items():
-            if username and username.lower() in u.lower():
-                return v
-        return "provided"
+        return via_by_handle.get(username.lower(), "provided")
 
     evidence, private, places = [], [], []
     for d in details:
@@ -62,5 +70,6 @@ async def run(urls: list[str], settings: Settings, client: httpx.AsyncClient, vi
                                  via=via_for(str(p.get("ownerUsername") or "")), meta={"kind": "post", "date": date, "place": loc}))
         if loc:
             places.append({"place": loc, "date": date, "url": url})
-    return SourceResult(key="instagram", state="done", evidence=evidence, count=len(evidence),
+    note = ("חשבון פרטי: " + ", ".join("@" + u for u in private)) if private else ""
+    return SourceResult(key="instagram", state="done", evidence=evidence, count=len(evidence), note=note,
                         extra={"places": places, "private": private})

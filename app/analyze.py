@@ -57,7 +57,7 @@ async def _text_stream(settings: Settings, content: list[dict]) -> AsyncIterator
     client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key or None)
     async with client.beta.messages.stream(
         model=settings.anthropic_model,
-        max_tokens=16000,
+        max_tokens=8000,
         system=SYSTEM_PROMPT,
         messages=[{"role": "user", "content": content}],
         betas=["server-side-fallback-2026-07-01"],

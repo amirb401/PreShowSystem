@@ -19,7 +19,8 @@ from .sources.base import SkipSource, SourceResult
 
 log = logging.getLogger(__name__)
 
-DEADLINE_S = 150.0
+DEADLINE_S = 110.0        # sources (stages 1-2)
+TOTAL_DEADLINE_S = 170.0  # whole scan including the AI report
 TIMEOUTS = {"google": 15, "email": 60, "accounts": 120, "breaches": 15, "instagram": 120, "facebook": 120}
 IG_CAP = 2
 
@@ -63,9 +64,11 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
     accounts: list[dict] = []
     acc_sensitive = {"accounts": 0, "email": 0}
     places: list[dict] = []
+    private: list[str] = []
     tasks: dict[asyncio.Task, str] = {}
     loop = asyncio.get_running_loop()
     deadline = loop.time() + DEADLINE_S
+    total_deadline = loop.time() + TOTAL_DEADLINE_S
     log.info("scan start %s", mask_phone(inp.phone))
 
     def result_events(r: SourceResult) -> list[dict]:
@@ -80,7 +83,8 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
                         "sensitive_count": r.extra.get("sensitive_count", 0)})
         if r.key == "instagram" and r.state == "done":
             places.extend(r.extra.get("places", []))
-            out.append({"type": "places", "items": list(places), "private": r.extra.get("private", [])})
+            private.extend(u for u in r.extra.get("private", []) if u not in private)
+            out.append({"type": "places", "items": list(places), "private": list(private)})
         return out
 
     async with httpx.AsyncClient(follow_redirects=True) as client:
@@ -144,12 +148,24 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
                 yield {"type": "error", "text": "לא הוגדר ANTHROPIC_API_KEY בקובץ .env, אז אין ניתוח AI. הרשימות למטה עדיין נכונות."}
             else:
                 yield {"type": "status", "text": "מנתחים את כל מה שמצאנו…"}
+                agen = analyzer(store, images, inp, settings)
                 try:
-                    async for o in analyzer(store, images, inp, settings):
+                    while True:
+                        left = total_deadline - loop.time()
+                        if left <= 0:
+                            raise TimeoutError
+                        try:
+                            o = await asyncio.wait_for(agen.__anext__(), left)
+                        except StopAsyncIteration:
+                            break
                         yield o
+                except (asyncio.TimeoutError, TimeoutError):
+                    yield {"type": "error", "text": "הניתוח לקח יותר מדי זמן. מה שמופיע כאן נכון, אבל ייתכן שחסרים ממצאים."}
                 except Exception as e:
                     log.warning("analysis failed: %s", type(e).__name__)
                     yield {"type": "error", "text": "הניתוח נכשל. הרשימות למטה עדיין נכונות. נסו שוב בעוד רגע."}
+                finally:
+                    await agen.aclose()
             yield {"type": "done"}
         finally:
             for t in list(tasks):

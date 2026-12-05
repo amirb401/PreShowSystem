@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from .phone import normalize_israeli_phone
 
 MAX_USERNAMES = 3
-_USERNAME_RE = re.compile(r"[A-Za-z0-9._-]{1,40}")
+_USERNAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,39}")  # no leading - or . (CLI options, paths)
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -25,7 +25,7 @@ def normalize_usernames(raw) -> list[str]:
         if "/" in p:  # a profile URL: take the last path segment
             p = [seg for seg in p.split("?")[0].split("/") if seg][-1] if p.strip("/") else ""
         p = p.lstrip("@")
-        if _USERNAME_RE.fullmatch(p) and p not in out:
+        if _USERNAME_RE.fullmatch(p) and p.lower() not in {o.lower() for o in out}:
             out.append(p)
     return out[:MAX_USERNAMES]
 
