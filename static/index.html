@@ -244,6 +244,14 @@
       <p class="muted hidden" id="phNone">לא מצאנו את מספר הטלפון שלך חשוף במקורות שבדקנו. יופי!</p>
     </div>
 
+    <div id="bdWrap" class="hidden">
+      <div class="section-title">🎂 יום ההולדת שלך</div>
+      <p id="bdText" style="margin:0;font-size:18px;font-weight:700"></p>
+      <p id="bdWhy" class="muted" style="margin:4px 0 0"></p>
+      <ul class="list" id="bdLinks"></ul>
+      <p class="muted" style="margin:4px 0 0">למה זה חשוב? תאריך לידה משמש לאימות זהות בבנקים, בקופות חולים ובשחזור סיסמאות. אפשר להסתיר את התאריך בפרופיל ולהימנע מפוסטים שמגלים אותו.</p>
+    </div>
+
     <div id="accWrap" class="hidden">
       <div class="section-title">איפה יש לך חשבונות</div>
       <ul class="list" id="accList"></ul>
@@ -474,9 +482,9 @@
     prog = { pct: 0, states: {}, facts: 0, timer: null };
     $("progPct").textContent = "0%"; $("progBar").style.width = "0%"; $("progText").textContent = "מתחילים…";
     prog.timer = startTimer();
-    ["facts", "tips", "sources", "checklist", "accList", "brList", "plList", "detList", "phList"].forEach((id) => $(id).replaceChildren());
+    ["facts", "tips", "sources", "checklist", "accList", "brList", "plList", "detList", "phList", "bdLinks"].forEach((id) => $(id).replaceChildren());
     $("err3").textContent = "";
-    ["tipsWrap", "srcWrap", "extra", "accWrap", "brWrap", "plWrap", "accSensitive", "brNone", "detWrap", "portrait", "phWrap", "phNone"].forEach((id) => $(id).classList.add("hidden"));
+    ["tipsWrap", "srcWrap", "extra", "accWrap", "brWrap", "plWrap", "accSensitive", "brNone", "detWrap", "portrait", "phWrap", "phNone", "bdWrap"].forEach((id) => $(id).classList.add("hidden"));
     $("hibpTip").classList.remove("hidden");
     $("score").textContent = "?"; $("ring").style.setProperty("--p", 0);
     $("headline").textContent = "אנחנו מתחילים לקרוא אותך…";
@@ -589,6 +597,19 @@
     }
     $("plWrap").classList.toggle("hidden", !(o.items || []).length && !(o.private || []).length);
   }
+  const MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
+  function renderBirthday(o) {
+    const lead = { high: "יום ההולדת שלך הוא", medium: "יום ההולדת שלך כנראה", low: "ייתכן שיום ההולדת שלך" }[o.confidence] || "ייתכן שיום ההולדת שלך";
+    let t = `${lead} ${o.day} ב${MONTHS[o.month - 1] || ""}`;
+    if (o.year) t += `, וכנראה נולדת ב-${o.year}`;
+    $("bdText").textContent = t;
+    const yrs = (o.years_seen || []).join(" ו-");
+    $("bdWhy").textContent = o.confidence === "high" ? `ראינו פוסטים שלך על יום ההולדת שלך מכמה שנים (${yrs}), באותו תאריך.`
+      : o.confidence === "medium" ? "ראינו פוסט שלך שנכתב ביום ההולדת שלך." : "ראינו פוסט אחד שלך שמזכיר יום הולדת, בלי תאריך ברור.";
+    $("bdLinks").replaceChildren();
+    (o.urls || []).forEach((u, i) => { if (safeUrl(u)) { const li = el("li"); li.append(link(u, `פוסט ${i + 1}`)); $("bdLinks").appendChild(li); } });
+    $("bdWrap").classList.remove("hidden");
+  }
   function renderPhone(o) {
     $("phList").replaceChildren();
     for (const i of o.items || []) {
@@ -641,6 +662,7 @@
     else if (o.type === "status") { $("statusText").textContent = o.text; setProgress(80, "כותבים את הדוח…"); }
     else if (o.type === "details") renderDetails(o);
     else if (o.type === "phone") renderPhone(o);
+    else if (o.type === "birthday") renderBirthday(o);
     else if (o.type === "portrait") {
       $("portraitLook").textContent = o.appearance || "";
       $("portraitLife").textContent = o.life || "";

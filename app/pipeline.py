@@ -12,7 +12,8 @@ import httpx
 from .analyze import stream_findings
 from .candidates import fetch_image
 from .config import Settings
-from .evidence import EvidenceStore, profile_handle, social_candidates
+from .birthday import detect_birthday
+from .evidence import Evidence, EvidenceStore, profile_handle, social_candidates
 from .inputs import ScanInput
 from .phone import mask_phone
 from .phone_checks import breach_items, partial_items, text_exposure
@@ -220,6 +221,15 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             # ---- Phone exposure, from everything collected so far
             yield {"type": "phone", "items": text_exposure(store, inp.phone) + partial_items(phone_extra["partial"])
                    + breach_items(phone_extra["breach"])}
+
+            # ---- Birthday, only from the user's own posts about their own birthday
+            if (bday := detect_birthday(store)):
+                yield {"type": "birthday", **bday}
+                y = f"/{bday['year']}" if bday["year"] else ""
+                store.add([Evidence(source="instagram" if "instagram.com" in bday["urls"][0] else "facebook",
+                                    title="birthday", url=bday["urls"][0], via="provided",
+                                    text=f"ESTIMATED BIRTHDAY (from the user's own posts): {bday['day']}/{bday['month']}{y},"
+                                         f" confidence {bday['confidence']}")])
 
             # ---- Stage 3: analysis
             if not store.all() and not images:

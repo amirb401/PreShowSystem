@@ -273,3 +273,18 @@ async def test_phone_event(settings):
     evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
     ph = next(e for e in evs if e["type"] == "phone")
     assert [i["kind"] for i in ph["items"]] == ["exact", "partial", "breach"]
+
+
+async def test_birthday_event_and_ai_evidence(settings):
+    posts = [ev("instagram", "https://www.instagram.com/p/A/", via="provided", meta={"kind": "post", "date": "2024-03-12", "caption": "It's my birthday 🎂"}),
+             ev("instagram", "https://www.instagram.com/p/B/", via="provided", meta={"kind": "post", "date": "2025-03-12", "caption": "Turned 30 today"})]
+    srcs, _ = make_sources(instagram={"result": SourceResult("instagram", "done", posts, 2, extra={"places": [], "private": []})})
+    seen = {}
+
+    async def an(store, images, inp, settings, **kw):
+        seen["texts"] = " ".join(e.text for e in store.all())
+        yield {"type": "summary", "score": 5, "headline": "h"}
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=an))
+    b = next(e for e in evs if e["type"] == "birthday")
+    assert (b["day"], b["month"], b["year"], b["confidence"]) == (12, 3, 1995, "high")
+    assert "ESTIMATED BIRTHDAY" in seen["texts"]
