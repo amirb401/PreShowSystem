@@ -69,7 +69,7 @@ class EvidenceStore:
         return list(self._items)
 
 
-def _profile_key(url: str, platform: str) -> str | None:
+def profile_handle(url: str, platform: str) -> str | None:
     """Return 'domain/handle' if url is a profile page on the platform, else None."""
     p = urlsplit(url)
     host = p.netloc.lower().removeprefix("www.").removeprefix("m.")
@@ -94,7 +94,7 @@ def social_candidates(store: EvidenceStore, platform: str, provided: list[str]) 
     for e in store.all():
         if e.via not in STRONG_VIA or not e.url:
             continue
-        handle = _profile_key(e.url, platform)
+        handle = profile_handle(e.url, platform)
         if handle and handle not in seen:
             seen.add(handle)
             out.append(e.url)
