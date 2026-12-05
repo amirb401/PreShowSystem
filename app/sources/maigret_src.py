@@ -16,14 +16,14 @@ from ..inputs import ScanInput
 from ..sensitive import split_sensitive
 from .base import SkipSource, SourceResult
 
-TOP_SITES = 500
+TOP_SITES = 300  # 500 sites could exceed the 110 s source deadline for very active usernames
 FIELD_KEYS = ("fullname", "bio", "location", "links")
 
 
 async def _run_maigret(username: str, out_dir: Path, timeout: float) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     cmd = [sys.executable, "-m", "maigret", username, "--json", "simple", "--top-sites", str(TOP_SITES),
-           "--timeout", "10", "--no-progressbar", "--no-color", "--folderoutput", str(out_dir)]
+           "--timeout", "7", "--no-progressbar", "--no-color", "--folderoutput", str(out_dir)]
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
     try:

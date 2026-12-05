@@ -543,8 +543,10 @@
       else if (i.where) li.append(el("small", null, "· " + i.where));
       $("phList").appendChild(li);
     }
+    const enteredPhone = $("phone").value.trim().length > 0;
     $("phNone").classList.toggle("hidden", (o.items || []).length > 0);
-    $("phWrap").classList.remove("hidden");
+    // "not found" only means something if a phone was entered
+    $("phWrap").classList.toggle("hidden", !(o.items || []).length && !enteredPhone);
   }
   function addFact(f) {
     const card = el("div", "fact " + f.risk);
