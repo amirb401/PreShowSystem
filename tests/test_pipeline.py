@@ -148,3 +148,11 @@ async def test_cancel_cleans_temp(settings):
     assert seen["tmp"].exists()
     await gen.aclose()
     assert not seen["tmp"].exists()
+
+
+async def test_missing_anthropic_key_message(settings):
+    from app.config import Settings
+    srcs, _ = make_sources()
+    evs = await collect(pipeline.run_scan(INP, [], Settings(), sources=srcs, analyzer=fake_analyzer))
+    err = next(e for e in evs if e["type"] == "error")
+    assert "ANTHROPIC_API_KEY" in err["text"] and not any(e["type"] == "fact" for e in evs)

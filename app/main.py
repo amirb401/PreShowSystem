@@ -17,6 +17,9 @@ from .session import sign_token, verify_token
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("app")
+# These libraries log full request URLs, which contain the email/username being scanned. Keep them quiet.
+for _noisy in ("httpx", "httpcore", "anthropic"):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 MAX_IMAGES = 8
 MAX_TOTAL_BASE64 = 9_000_000

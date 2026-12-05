@@ -77,3 +77,10 @@ def test_images_too_big(client):
 def test_index_served(client):
     r = client.get("/")
     assert r.status_code == 200 and "מה" in r.text and r.headers["x-frame-options"] == "DENY"
+
+
+def test_http_libraries_do_not_log_urls():
+    import logging
+    # httpx logs full request URLs (which contain emails/usernames) at INFO
+    for name in ("httpx", "httpcore", "anthropic"):
+        assert logging.getLogger(name).level >= logging.WARNING  # set explicitly, not inherited

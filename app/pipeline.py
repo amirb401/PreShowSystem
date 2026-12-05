@@ -140,6 +140,8 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             # ---- Stage 3: analysis
             if not store.all() and not images:
                 yield {"type": "summary", "score": 1, "headline": NOTHING_FOUND}
+            elif not settings.anthropic_api_key:
+                yield {"type": "error", "text": "לא הוגדר ANTHROPIC_API_KEY בקובץ .env, אז אין ניתוח AI. הרשימות למטה עדיין נכונות."}
             else:
                 yield {"type": "status", "text": "מנתחים את כל מה שמצאנו…"}
                 try:
