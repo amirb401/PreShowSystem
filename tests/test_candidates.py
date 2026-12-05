@@ -58,12 +58,27 @@ async def test_strong_via_phone(respx_mock, settings, client):
     assert out[0]["handle"] == "hidden.me" and any("טלפון" in r for r in out[0]["reasons"])
 
 
-async def test_excludes_provided(respx_mock, settings, client):
+async def test_entered_username_shown_first_not_duplicated(respx_mock, settings, client):
     respx_mock.get(SERP).mock(side_effect=serp_handler({
-        'site:instagram.com "Dana Levi"': [{"title": "x", "link": "https://www.instagram.com/DL/"}]}))
-    respx_mock.post(url__startswith=APIFY).mock(return_value=ig_details())
+        'site:instagram.com "Dana Levi"': [{"title": "x", "link": "https://www.instagram.com/DL/"},
+                                           {"title": "Dana Levi (@dana.levi)", "link": "https://www.instagram.com/dana.levi/"}]}))
+    respx_mock.post(url__startswith=APIFY).mock(return_value=ig_details(
+        {"username": "dl", "fullName": "Dana L", "biography": "hi", "followersCount": 3, "private": False, "profilePicUrl": ""}))
     out = await candidates.discover(ScanInput(name="Dana Levi", usernames=["dl"]), settings, client)
-    assert out == []
+    assert [c["handle"] for c in out] == ["dl", "dana.levi"]
+    assert out[0]["entered"] is True and out[0]["name"] == "Dana L" and out[0]["url"] == "https://www.instagram.com/dl/"
+    assert out[1]["entered"] is False
+
+
+async def test_entered_username_not_on_instagram(respx_mock, settings, client):
+    respx_mock.post(url__startswith=APIFY).mock(return_value=ig_details())
+    out = await candidates.discover(ScanInput(usernames=["ghost_user"]), Settings(apify_token="a"), client)
+    assert out[0]["entered"] is True and out[0]["missing"] is True
+
+
+async def test_entered_username_without_any_keys(client):
+    out = await candidates.discover(ScanInput(usernames=["dl"]), Settings(), client)
+    assert out[0]["handle"] == "dl" and out[0]["entered"] is True and out[0]["missing"] is False
 
 
 async def test_email_local_part_query(respx_mock, settings, client):

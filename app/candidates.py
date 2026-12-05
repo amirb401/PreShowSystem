@@ -69,28 +69,33 @@ def _queries(inp: ScanInput) -> list[tuple[str, bool]]:
     return q
 
 
-async def discover(inp: ScanInput, settings: Settings, client: httpx.AsyncClient) -> list[dict]:
-    queries = _queries(inp)
-    if not settings.serpapi_api_key or not queries:
-        return []
-    results = await asyncio.gather(*(google._search(q, settings.serpapi_api_key, client) for q, _ in queries))
-    provided = {u.lower() for u in inp.usernames}
-    found: dict[tuple[str, str], dict] = {}
-    for (_, strong), rows in zip(queries, results):
-        for r in rows:
-            url = str(r.get("link") or "")
-            for platform in ("instagram", "facebook"):
-                handle = profile_handle(url, platform)
-                if not handle or (platform == "instagram" and handle in provided):
-                    continue
-                c = found.setdefault((platform, handle), {
-                    "platform": platform, "url": url, "handle": handle, "name": _name_from_title(str(r.get("title") or "")),
-                    "bio": "", "followers": None, "private": None, "image": "", "_pic": str(r.get("thumbnail") or ""),
-                    "_strong": False})
-                c["_strong"] = c["_strong"] or strong
+def _card(platform: str, url: str, handle: str, name: str = "", pic: str = "", strong: bool = False, entered: bool = False) -> dict:
+    return {"platform": platform, "url": url, "handle": handle, "name": name, "bio": "", "followers": None,
+            "private": None, "image": "", "entered": entered, "missing": False, "_pic": pic, "_strong": strong}
 
-    cands = list(found.values())
-    ig = [c for c in cands if c["platform"] == "instagram"][:MAX_CANDIDATES]
+
+async def discover(inp: ScanInput, settings: Settings, client: httpx.AsyncClient) -> list[dict]:
+    # Usernames the user typed are shown first (they are always scanned), marked "entered".
+    entered = [_card("instagram", f"https://www.instagram.com/{u}/", u.lower(), entered=True) for u in inp.usernames]
+    provided = {c["handle"] for c in entered}
+
+    found: dict[tuple[str, str], dict] = {}
+    queries = _queries(inp)
+    if settings.serpapi_api_key and queries:
+        results = await asyncio.gather(*(google._search(q, settings.serpapi_api_key, client) for q, _ in queries))
+        for (_, strong), rows in zip(queries, results):
+            for r in rows:
+                url = str(r.get("link") or "")
+                for platform in ("instagram", "facebook"):
+                    handle = profile_handle(url, platform)
+                    if not handle or (platform == "instagram" and handle in provided):
+                        continue
+                    c = found.setdefault((platform, handle), _card(platform, url, handle, _name_from_title(str(r.get("title") or "")),
+                                                                   str(r.get("thumbnail") or "")))
+                    c["_strong"] = c["_strong"] or strong
+
+    others = list(found.values())
+    ig = entered + [c for c in others if c["platform"] == "instagram"][:MAX_CANDIDATES]
     if ig and settings.apify_token:
         try:
             details = await run_actor(IG_ACTOR, {"directUrls": [c["url"] for c in ig], "resultsType": "details",
@@ -102,14 +107,18 @@ async def discover(inp: ScanInput, settings: Settings, client: httpx.AsyncClient
                     c.update(name=str(d.get("fullName") or c["name"])[:80], bio=str(d.get("biography") or "")[:200],
                              followers=d.get("followersCount"), private=bool(d.get("private")),
                              _pic=str(d.get("profilePicUrl") or c["_pic"]))
+                elif c["entered"]:
+                    c["missing"] = True  # Apify answered, but no Instagram account has this name
         except (httpx.HTTPError, ValueError) as e:
             log.warning("candidate enrichment failed: %s", type(e).__name__)
 
     hints = list(inp.usernames) + ([inp.email.split("@")[0]] if inp.email else []) + ([inp.name] if inp.name else [])
-    for c in cands:
+    for c in others:
         c["score"], c["reasons"] = match(inp.name, hints, c["handle"], c["name"], c["bio"], c["_strong"])
-    cands.sort(key=lambda c: -c["score"])
-    cands = cands[:MAX_CANDIDATES]
+    for c in entered:
+        c["score"], c["reasons"] = 100, ["הזנת את שם המשתמש הזה, אז הוא ייסרק בכל מקרה"]
+    others.sort(key=lambda c: -c["score"])
+    cands = entered + others[:MAX_CANDIDATES]
     images = await asyncio.gather(*(fetch_image(c["_pic"], client) if c["_pic"] else asyncio.sleep(0, "") for c in cands))
     for c, img in zip(cands, images):
         c["image"] = img

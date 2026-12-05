@@ -374,6 +374,7 @@
       const res = await post("/api/candidates", {}, state.token);
       if (!res.ok) { $("errC").textContent = await readError(res); return; }
       state.cands = (await res.json()).candidates || [];
+      state.cands.filter((c) => c.entered).forEach((c) => state.confirmed.add(c.url));
     } catch { $("errC").textContent = "החיפוש נכשל. אפשר להמשיך בלי."; }
     finally {
       $("candStatus").classList.add("hidden");
@@ -396,12 +397,15 @@
       if (c.private === true) meta.push("🔒 פרטי");
       mid.append(el("div", "meta", meta.join(" · ")));
       if (c.bio) mid.append(el("div", "meta", c.bio));
+      if (c.missing) mid.append(el("div", "meta", "⚠️ לא מצאנו חשבון אינסטגרם בשם הזה. נבדוק אותו רק באתרים אחרים."));
       if (safeUrl(c.url)) { const a = link(c.url, "פתיחת הפרופיל ↗"); a.className = "meta"; a.onclick = (e) => e.stopPropagation(); mid.append(a); }
       if ((c.reasons || []).length) { const ul = el("ul", "why"); c.reasons.forEach((r) => ul.append(el("li", null, r))); mid.append(ul); }
       const right = el("div");
-      const pct = el("div", "pct", `${c.score}%`); pct.append(el("small", null, "התאמה"));
-      pct.style.color = c.score >= 70 ? "var(--ok)" : c.score >= 40 ? "var(--warn)" : "var(--muted)";
+      const pct = c.entered ? el("div", "pct", "✓") : el("div", "pct", `${c.score}%`);
+      pct.append(el("small", null, c.entered ? "הזנת אותו" : "התאמה"));
+      pct.style.color = c.entered || c.score >= 70 ? "var(--ok)" : c.score >= 40 ? "var(--warn)" : "var(--muted)";
       const cb = el("input"); cb.type = "checkbox"; cb.checked = state.confirmed.has(c.url);
+      if (c.entered) { cb.disabled = true; cb.title = "שם משתמש שהזנת נסרק תמיד"; }
       cb.setAttribute("aria-label", "זה אני: " + (c.name || c.handle));
       cb.onchange = () => {
         if (cb.checked && countOn(c.platform) >= CAPS[c.platform]) {
@@ -418,7 +422,8 @@
       card.append(pic, mid, right);
       $("cands").appendChild(card);
     }
-    $("candNext").textContent = state.cands.length ? "אף אחד מאלה לא אני, המשך" : "המשך";
+    const picked = [...state.confirmed].length;
+    $("candNext").textContent = !state.cands.length ? "המשך" : picked ? `המשך עם ${picked} שסימנתי` : "אף אחד מאלה לא אני, המשך";
   }
   $("candNext").addEventListener("click", () => show("step2"));
   $("candBack").addEventListener("click", () => show("step1"));
