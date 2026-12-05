@@ -85,3 +85,27 @@ def test_keys_never_in_token(client):
 def test_no_codes_configured(monkeypatch):
     monkeypatch.setattr(main, "get_settings", lambda: Settings(token_secret="s" * 32))
     assert TestClient(main.app).post("/api/start", json={**BODY, "test_code": "x"}).status_code == 500
+
+
+def test_login_ok_and_wrong(client):
+    r = client.post("/api/login", json={"code": "abcd"})
+    assert r.status_code == 200 and r.json() == {"ok": True, "name": "dana"}
+    assert client.post("/api/login", json={"code": "nope"}).status_code == 401
+
+
+def test_login_rate_limited_after_10_failures(client):
+    main.FAILED.clear()
+    for _ in range(10):
+        assert client.post("/api/login", json={"code": "bad"}).status_code == 401
+    assert client.post("/api/login", json={"code": "abcd"}).status_code == 429  # even a correct code waits
+    assert client.post("/api/start", json={**BODY, "test_code": "1234"}).status_code == 429
+    main.FAILED.clear()
+    assert client.post("/api/login", json={"code": "abcd"}).status_code == 200
+
+
+def test_rate_limit_uses_forwarded_ip(client):
+    main.FAILED.clear()
+    for _ in range(10):
+        client.post("/api/login", json={"code": "bad"}, headers={"x-forwarded-for": "1.1.1.1, 10.0.0.1"})
+    assert client.post("/api/login", json={"code": "abcd"}, headers={"x-forwarded-for": "2.2.2.2"}).status_code == 200
+    main.FAILED.clear()

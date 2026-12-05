@@ -19,3 +19,11 @@ def full_input():
 async def client():
     async with httpx.AsyncClient() as c:
         yield c
+
+
+@pytest.fixture(autouse=True)
+def _reset_login_guard():
+    from app import main
+    main.FAILED.clear()
+    yield
+    main.FAILED.clear()

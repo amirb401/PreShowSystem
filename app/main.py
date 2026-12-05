@@ -1,5 +1,6 @@
 """FastAPI app: serves the page and two routes. Run on 127.0.0.1 only until real verification exists."""
 import hmac
+import time
 import json
 import logging
 from dataclasses import asdict
@@ -70,6 +71,39 @@ async def read_json(request: Request) -> dict:
         return {}
 
 
+# ---- Access codes, with a simple brute-force guard (in memory; fine for one small server)
+MAX_FAILS, FAIL_WINDOW_S = 10, 600
+FAILED: dict[str, list[float]] = {}
+
+
+def client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "")  # Render puts the real client first
+    return fwd.split(",")[0].strip() or (request.client.host if request.client else "?")
+
+
+def check_code(request: Request, s, code) -> str | JSONResponse:
+    """Return the person's name for a valid code, or an error response."""
+    if not s.access_codes or len(s.token_secret) < 32:
+        return err("השרת לא הוגדר: חסרים ACCESS_CODES (או TEST_MODE_CODE) או TOKEN_SECRET", 500)
+    ip, now = client_ip(request), time.time()
+    recent = [t for t in FAILED.get(ip, []) if now - t < FAIL_WINDOW_S]
+    FAILED[ip] = recent
+    if len(recent) >= MAX_FAILS:
+        return err("יותר מדי ניסיונות. נסו שוב בעוד כמה דקות.", 429)
+    given = str(code or "").strip().encode()
+    who = next((name for c, name in s.access_codes.items() if hmac.compare_digest(given, c.encode())), None)
+    if who is None:
+        recent.append(now)
+        return err("קוד הגישה שגוי", 401)
+    return who
+
+
+@app.post("/api/login")
+async def login(request: Request):
+    who = check_code(request, get_settings(), (await read_json(request)).get("code"))
+    return who if isinstance(who, JSONResponse) else {"ok": True, "name": who}
+
+
 @app.get("/")
 async def index():
     return FileResponse(STATIC / "index.html", media_type="text/html; charset=utf-8")
@@ -78,13 +112,10 @@ async def index():
 @app.post("/api/start")
 async def start(request: Request):
     s = get_settings()
-    if not s.access_codes or len(s.token_secret) < 32:
-        return err("השרת לא הוגדר: חסרים ACCESS_CODES (או TEST_MODE_CODE) או TOKEN_SECRET", 500)
     body = await read_json(request)
-    given = str(body.get("test_code") or "").strip().encode()
-    who = next((name for code, name in s.access_codes.items() if hmac.compare_digest(given, code.encode())), None)
-    if who is None:
-        return err("קוד הגישה שגוי", 401)
+    who = check_code(request, s, body.get("test_code"))
+    if isinstance(who, JSONResponse):
+        return who
     try:
         inp = parse_scan_input(body)
     except ValueError as e:

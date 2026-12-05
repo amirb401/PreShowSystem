@@ -152,11 +152,21 @@
     <p class="lead">אנחנו מחפשים אותך בגוגל, ברשתות, באתרים ובדליפות מידע כמו שזר היה עושה, ומראים לך בדיוק מה אפשר לדעת עליך, מאיפה, ואיך להעלים את זה.</p>
   </header>
 
-  <div class="steps"><div class="dot on" id="d1"></div><div class="dot" id="d2"></div><div class="dot" id="d3"></div></div>
+  <div class="steps hidden" id="stepsBar"><div class="dot on" id="d1"></div><div class="dot" id="d2"></div><div class="dot" id="d3"></div></div>
+
+  <!-- LOGIN -->
+  <section class="card" id="step0">
+    <h2>כניסה</h2>
+    <p class="sub">הכניסה בקוד גישה אישי שקיבלת.</p>
+    <label class="f" for="loginCode">🔑 קוד גישה</label>
+    <input type="password" id="loginCode" autocomplete="off" dir="ltr" placeholder="הקוד שקיבלת" />
+    <button class="primary" id="loginBtn" disabled>כניסה</button>
+    <div class="err" id="err0"></div>
+  </section>
 
   <!-- STEP 1: details -->
-  <section class="card" id="step1">
-    <h2>נתחיל</h2>
+  <section class="card hidden" id="step1">
+    <h2>נתחיל <small class="muted" style="font-size:14px;font-weight:400" id="hello"></small></h2>
     <p class="sub">כל השדות לא חובה. ככל שתמלאו יותר, נמצא יותר.</p>
     <label class="f" for="name">שם מלא</label>
     <input type="text" id="name" autocomplete="name" placeholder="ישראל ישראלי" />
@@ -170,10 +180,6 @@
       <input type="checkbox" id="consent" />
       <span>אני מאשר/ת שהשם, הטלפון, המייל ושמות המשתמש שהזנתי, והפרופילים שאסמן, הם שלי, ושאני מבקש/ת לבדוק מידע ציבורי עליי בלבד. ידוע לי שהמידע נשלח לשירותי חיפוש ולניתוח AI ואינו נשמר באתר.</span>
     </label>
-    <div class="testbox">
-      <label class="f" for="testCode">🔑 קוד גישה אישי</label>
-      <input type="password" id="testCode" autocomplete="off" placeholder="הקוד שקיבלת" dir="ltr" />
-    </div>
     <details class="keys" id="keysBox">
       <summary>⚙️ המפתחות שלי <small id="keysStatus"></small></summary>
       <p class="muted">המפתחות נשמרים רק בדפדפן הזה ונשלחים עם כל בדיקה. השרת לא שומר אותם.</p>
@@ -192,6 +198,7 @@
       <button class="ghost" id="keysClear" type="button">מחיקת המפתחות מהדפדפן</button>
     </details>
     <button class="primary" id="startBtn" disabled>המשך</button>
+    <p style="margin:12px 0 0;font-size:14px" class="muted"><button class="link" id="logoutBtn" type="button">יציאה / החלפת קוד</button></p>
     <div class="err" id="err1"></div>
   </section>
 
@@ -297,8 +304,9 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { token: null, who: "", cands: [], confirmed: new Set() };
+  const state = { token: null, code: "", who: "", cands: [], confirmed: new Set() };
   const STEPS = ["step1", "stepC", "step3"];
+  const ALL = ["step0", ...STEPS];
   const CAPS = { instagram: 2, facebook: 1 };
   const MAX_IMAGES = 8, MAX_SIDE = 1568;
   const CAT = {
@@ -315,10 +323,9 @@
 
   function show(step) {
     const idx = STEPS.indexOf(step);
-    STEPS.forEach((s, i) => {
-      $(s).classList.toggle("hidden", s !== step);
-      $("d" + (i + 1)).classList.toggle("on", i <= idx);
-    });
+    ALL.forEach((s) => $(s).classList.toggle("hidden", s !== step));
+    STEPS.forEach((s, i) => $("d" + (i + 1)).classList.toggle("on", i <= idx));
+    $("stepsBar").classList.toggle("hidden", step === "step0");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   async function post(url, body, token) {
@@ -367,21 +374,57 @@
   });
   loadKeys();
 
+  // ---- Login: the code is checked first; remembered only until the tab is closed
+  const CODE_KEY = "exposure-scanner-code";
+  async function login(code, silent) {
+    $("err0").textContent = "";
+    $("loginBtn").disabled = true;
+    try {
+      const res = await post("/api/login", { code });
+      if (!res.ok) {
+        if (!silent) $("err0").textContent = await readError(res);
+        try { sessionStorage.removeItem(CODE_KEY); } catch {}
+        return;
+      }
+      const info = await res.json();
+      state.code = code;
+      try { sessionStorage.setItem(CODE_KEY, code); } catch {}
+      $("hello").textContent = info.name ? `· שלום ${info.name}` : "";
+      show("step1");
+    } catch { if (!silent) $("err0").textContent = "אין חיבור לשרת. נסו שוב בעוד רגע."; }
+    finally { $("loginBtn").disabled = !$("loginCode").value.trim(); }
+  }
+  function logout() {
+    state.code = ""; state.token = null;
+    try { sessionStorage.removeItem(CODE_KEY); } catch {}
+    $("loginCode").value = ""; $("loginBtn").disabled = true;
+    show("step0");
+  }
+  $("loginCode").addEventListener("input", () => { $("loginBtn").disabled = !$("loginCode").value.trim(); });
+  $("loginCode").addEventListener("keydown", (e) => { if (e.key === "Enter" && $("loginCode").value.trim()) login($("loginCode").value.trim()); });
+  $("loginBtn").addEventListener("click", () => login($("loginCode").value.trim()));
+  $("logoutBtn").addEventListener("click", logout);
+  try { const saved = sessionStorage.getItem(CODE_KEY); if (saved) login(saved, true); } catch {}
+
   // ---- Step 1
   const fields = ["name", "phone", "email", "usernames"];
   const anyField = () => fields.some((id) => $(id).value.trim().length >= 2);
-  const validate1 = () => { $("startBtn").disabled = !($("consent").checked && anyField() && $("testCode").value.trim()); };
-  [...fields, "testCode"].forEach((id) => $(id).addEventListener("input", validate1));
+  const validate1 = () => { $("startBtn").disabled = !($("consent").checked && anyField()); };
+  fields.forEach((id) => $(id).addEventListener("input", validate1));
   $("consent").addEventListener("change", validate1);
 
   async function start() {
     $("err1").textContent = "";
     $("startBtn").disabled = true;
     const body = Object.fromEntries(fields.map((id) => [id, $(id).value.trim()]));
-    body.consent = $("consent").checked; body.test_code = $("testCode").value.trim();
+    body.consent = $("consent").checked; body.test_code = state.code;
     try {
       const res = await post("/api/start", body);
-      if (!res.ok) { $("err1").textContent = await readError(res); return; }
+      if (!res.ok) {
+        $("err1").textContent = await readError(res);
+        if (res.status === 401) logout();
+        return;
+      }
       state.token = (await res.json()).token;
       state.who = [body.name, body.phone, body.email, body.usernames].filter(Boolean).join(" · ");
       show("stepC");
