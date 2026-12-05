@@ -19,6 +19,18 @@ def _modules():
     return get_functions(import_submodules("holehe.modules"))
 
 
+def parse_phone_leaks(out: list[dict]) -> list[dict]:
+    """Sites whose password-reset flow reveals part of the phone number linked to the email."""
+    res, seen = [], set()
+    for o in out:
+        masked = o.get("phoneNumber")
+        if o.get("exists") is True and masked and o.get("domain") and o["domain"] not in seen \
+                and not is_sensitive(str(o.get("name") or "")) and not is_sensitive(o["domain"]):
+            seen.add(o["domain"])
+            res.append({"site": str(o.get("name") or o["domain"]), "domain": str(o["domain"]), "masked": str(masked)[:40]})
+    return res
+
+
 def parse_results(out: list[dict]) -> list[dict]:
     seen, res = set(), []
     for o in out:
@@ -49,6 +61,10 @@ async def run(inp: ScanInput, settings: Settings, client: httpx.AsyncClient | No
     evidence = [Evidence(source="email", title=f"המייל רשום ב-{s['domain']}", url=f"https://{s['domain']}",
                          text=f"Email registered on {s['domain']}", via="email", meta={"site": s["site"]})
                 for s in safe2]
+    leaks = parse_phone_leaks(out)
+    evidence += [Evidence(source="email", title=f"{p['domain']} חושף חלק ממספר הטלפון", url=f"https://{p['domain']}/#phone",
+                          text=f"Password reset on {p['domain']} shows phone {p['masked']}", via="email", meta={"phone": True})
+                 for p in leaks]
     return SourceResult(key="email", state="done", evidence=evidence, count=len(safe2),
-                        extra={"accounts": [{"site": s["site"], "url": f"https://{s['domain']}", "certain": True} for s in safe2],
+                        extra={"phone_partial": leaks, "accounts": [{"site": s["site"], "url": f"https://{s['domain']}", "certain": True} for s in safe2],
                                "sensitive_count": n_sensitive})

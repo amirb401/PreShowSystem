@@ -17,3 +17,16 @@ async def test_holehe_run(monkeypatch, settings, client):
 
 async def test_holehe_skip(settings, client):
     with pytest.raises(SkipSource): await holehe_src.run(ScanInput(name="Dana"), settings, client)
+
+
+async def test_holehe_phone_partial(monkeypatch, settings, client):
+    async def amazon(email, c, out):
+        out.append({"name": "amazon", "domain": "amazon.com", "exists": True, "phoneNumber": "+972 ** *** **12"})
+    async def tinder(email, c, out):
+        out.append({"name": "tinder", "domain": "tinder.com", "exists": True, "phoneNumber": "+972 ** *** **99"})
+    async def nophone(email, c, out):
+        out.append({"name": "x", "domain": "x.com", "exists": True, "phoneNumber": None})
+    monkeypatch.setattr(holehe_src, "_modules", lambda: [amazon, tinder, nophone])
+    r = await holehe_src.run(ScanInput(email="d@x.co"), settings, client)
+    assert r.extra["phone_partial"] == [{"site": "amazon", "domain": "amazon.com", "masked": "+972 ** *** **12"}]
+    assert any("+972 ** *** **12" in e.text for e in r.evidence)

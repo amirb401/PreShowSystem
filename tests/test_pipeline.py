@@ -261,3 +261,15 @@ async def test_portrait_photos_passed_to_analyzer(settings, monkeypatch):
     srcs, _ = make_sources()
     await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=an))
     assert seen["photos"][0]["data"] == "QUJD"
+
+
+async def test_phone_event(settings):
+    srcs, _ = make_sources(
+        google={"result": SourceResult("google", "done", [ev("google", "https://yad2.co.il/x", via="phone", text="050-1234567")], 1)},
+        email={"result": SourceResult("email", "done", [], 0, extra={"accounts": [], "sensitive_count": 0,
+               "phone_partial": [{"site": "amazon", "domain": "amazon.com", "masked": "+972 ** *** **67"}]})},
+        breaches={"result": SourceResult("breaches", "done", [], 0, extra={"breaches": [], "sensitive_count": 0,
+                  "phone_breaches": [{"name": "Facebook", "date": "2019-08-01"}]})})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    ph = next(e for e in evs if e["type"] == "phone")
+    assert [i["kind"] for i in ph["items"]] == ["exact", "partial", "breach"]

@@ -19,7 +19,7 @@ async def run(inp: ScanInput, settings: Settings, client: httpx.AsyncClient) -> 
     if res.status_code == 404:
         return SourceResult(key="breaches", state="done", extra={"breaches": [], "sensitive_count": 0})
     res.raise_for_status()
-    evidence, safe, n_sensitive = [], [], 0
+    evidence, safe, n_sensitive, phone_breaches = [], [], 0, []
     for b in res.json():
         name, date, data = str(b.get("Name", "")), str(b.get("BreachDate", "")), list(b.get("DataClasses") or [])
         sensitive = bool(b.get("IsSensitive")) or is_sensitive(name) or is_sensitive(str(b.get("Domain", "")))
@@ -28,10 +28,12 @@ async def run(inp: ScanInput, settings: Settings, client: httpx.AsyncClient) -> 
             evidence.append(Evidence(source="breaches", title="דליפה מאתר בקטגוריה רגישה", url="",
                                      text=f"{date[:4]}: {', '.join(data)}", via="email", meta={"sensitive": True}))
             continue
+        if any("phone" in str(d).lower() for d in data):
+            phone_breaches.append({"name": str(b.get("Title") or name), "date": date})
         safe.append({"name": str(b.get("Title") or name), "date": date, "data": data})
         evidence.append(Evidence(source="breaches", title=str(b.get("Title") or name),
                                  url=f"https://haveibeenpwned.com/PwnedWebsites#{name}",
                                  text=f"{date}: {', '.join(data)}", via="email",
                                  meta={"date": date, "data": data, "sensitive": False}))
     return SourceResult(key="breaches", state="done", evidence=evidence, count=len(evidence),
-                        extra={"breaches": safe, "sensitive_count": n_sensitive})
+                        extra={"breaches": safe, "sensitive_count": n_sensitive, "phone_breaches": phone_breaches})

@@ -15,6 +15,7 @@ from .config import Settings
 from .evidence import EvidenceStore, profile_handle, social_candidates
 from .inputs import ScanInput
 from .phone import mask_phone
+from .phone_checks import breach_items, partial_items, text_exposure
 from .sources import facebook, google, hibp, holehe_src, instagram, maigret_src
 from .sources.base import SkipSource, SourceResult
 
@@ -127,6 +128,7 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
     acc_sensitive = {"accounts": 0, "email": 0}
     places: list[dict] = []
     private: list[str] = []
+    phone_extra = {"partial": [], "breach": []}
     tasks: dict[asyncio.Task, str] = {}
     loop = asyncio.get_running_loop()
     deadline = loop.time() + DEADLINE_S
@@ -140,6 +142,10 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             accounts.extend(r.extra.get("accounts", []))
             acc_sensitive[r.key] = r.extra.get("sensitive_count", 0)
             out.append({"type": "accounts", "items": list(accounts), "sensitive_count": sum(acc_sensitive.values())})
+        if r.key == "email" and r.state == "done":
+            phone_extra["partial"] = r.extra.get("phone_partial", [])
+        if r.key == "breaches" and r.state == "done":
+            phone_extra["breach"] = r.extra.get("phone_breaches", [])
         if r.key == "breaches" and r.state == "done":
             out.append({"type": "breaches", "items": r.extra.get("breaches", []),
                         "sensitive_count": r.extra.get("sensitive_count", 0)})
@@ -210,6 +216,10 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
                 yield e
             async for e in drain():
                 yield e
+
+            # ---- Phone exposure, from everything collected so far
+            yield {"type": "phone", "items": text_exposure(store, inp.phone) + partial_items(phone_extra["partial"])
+                   + breach_items(phone_extra["breach"])}
 
             # ---- Stage 3: analysis
             if not store.all() and not images:

@@ -22,3 +22,12 @@ async def test_hibp_hides_sensitive(respx_mock, settings, client):
 async def test_hibp_skip(client):
     with pytest.raises(SkipSource): await hibp.run(ScanInput(email="d@x.co"), Settings(), client)
     with pytest.raises(SkipSource): await hibp.run(ScanInput(name="Dana"), Settings(hibp_api_key="k"), client)
+
+
+async def test_hibp_phone_breaches(respx_mock, settings, client):
+    data = json.load(open("tests/fixtures/hibp.json"))
+    data.append({"Name": "Facebook", "Title": "Facebook", "Domain": "facebook.com", "BreachDate": "2019-08-01",
+                 "DataClasses": ["Phone numbers", "Names"], "IsSensitive": False})
+    respx_mock.get(url__startswith="https://haveibeenpwned.com/").mock(return_value=httpx.Response(200, json=data))
+    r = await hibp.run(ScanInput(email="d@x.co"), settings, client)
+    assert r.extra["phone_breaches"] == [{"name": "Facebook", "date": "2019-08-01"}]
