@@ -1,0 +1,42 @@
+import json, httpx, pytest
+from app.config import Settings
+from app.sources import instagram
+from app.sources.base import SkipSource
+
+ACTOR = "https://api.apify.com/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items"
+load = lambda n: json.load(open(f"tests/fixtures/{n}"))
+
+def mock(respx_mock, details, posts):
+    def handler(request):
+        body = json.loads(request.content)
+        return httpx.Response(200, json=details if body["resultsType"] == "details" else posts)
+    return respx_mock.post(url__startswith=ACTOR).mock(side_effect=handler)
+
+async def test_places_extracted(respx_mock, settings, client):
+    route = mock(respx_mock, load("ig_details.json"), load("ig_posts.json"))
+    r = await instagram.run(["https://www.instagram.com/me/"], settings, client)
+    assert r.key == "instagram" and r.state == "done"
+    assert [p["place"] for p in r.extra["places"]] == ["Tel Aviv, Israel", "Bangkok, Thailand"]
+    assert r.extra["places"][0] == {"place": "Tel Aviv, Israel", "date": "2026-08-01", "url": "https://www.instagram.com/p/AAA/"}
+    assert route.calls[0].request.headers["authorization"] == "Bearer apify"
+    assert r.count == 4  # 1 profile + 3 posts
+    profile = r.evidence[0]
+    assert "PM @ Acme" in profile.text and "812" in profile.text
+    assert "mom_levi" in next(e for e in r.evidence if e.url.endswith("/AAA/")).text
+
+async def test_private_account(respx_mock, settings, client):
+    d = load("ig_details.json"); d[0]["private"] = True
+    mock(respx_mock, d, [])
+    r = await instagram.run(["https://www.instagram.com/me/"], settings, client)
+    assert r.extra["private"] == ["me"] and r.extra["places"] == []
+
+async def test_posts_call_fails_still_returns_profile(respx_mock, settings, client):
+    def handler(request):
+        return httpx.Response(200, json=load("ig_details.json")) if json.loads(request.content)["resultsType"] == "details" else httpx.Response(500)
+    respx_mock.post(url__startswith=ACTOR).mock(side_effect=handler)
+    r = await instagram.run(["https://www.instagram.com/me/"], settings, client)
+    assert r.state == "done" and r.count == 1
+
+async def test_skip(client):
+    with pytest.raises(SkipSource): await instagram.run(["https://www.instagram.com/me/"], Settings(), client)
+    with pytest.raises(SkipSource): await instagram.run([], Settings(apify_token="x"), client)
