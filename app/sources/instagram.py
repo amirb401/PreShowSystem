@@ -63,9 +63,14 @@ async def run(urls: list[str], settings: Settings, client: httpx.AsyncClient, vi
         if not url.startswith("https://"):
             continue
         date = str(p.get("timestamp") or "")[:10]
-        loc = str(p.get("locationName") or "")
-        tagged = ", ".join(t.get("username", "") for t in (p.get("taggedUsers") or []) if isinstance(t, dict))
-        text = f"date: {date} | place: {loc} | tagged: {tagged} | caption: {str(p.get('caption') or '')[:300]}"
+        loc_obj = p.get("location") if isinstance(p.get("location"), dict) else {}
+        loc = str(p.get("locationName") or loc_obj.get("name") or "")
+        # Apify returns tagged users with a username and/or a display name (full_name)
+        tagged = ", ".join(str(t.get("username") or t.get("full_name") or "")
+                           for t in (p.get("taggedUsers") or []) if isinstance(t, dict))
+        mentions = ", ".join("@" + str(m) for m in (p.get("mentions") or []) if m)
+        text = (f"date: {date} | place: {loc} | tagged: {tagged} | mentions: {mentions}"
+                f" | caption: {str(p.get('caption') or '')[:300]}")
         evidence.append(Evidence(source="instagram", title=f"פוסט באינסטגרם {date}", url=url, text=text,
                                  via=via_for(str(p.get("ownerUsername") or "")), meta={"kind": "post", "date": date, "place": loc}))
         if loc:

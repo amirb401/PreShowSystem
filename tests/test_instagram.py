@@ -60,3 +60,14 @@ async def test_via_exact_match(respx_mock, settings, client):
     mock(respx_mock, d, [])
     r = await instagram.run(["https://www.instagram.com/ann/"], settings, client, via={"https://www.instagram.com/joanna/": "phone", "https://www.instagram.com/ann/": "provided"})
     assert r.evidence[0].via == "provided"
+
+
+async def test_current_apify_shape_tagged_fullname_mentions_nested_location(respx_mock, settings, client):
+    posts = [{"ownerUsername": "me", "url": "https://www.instagram.com/p/DDD/", "caption": "Dinner", "timestamp": "2026-10-01T19:00:00.000Z",
+              "taggedUsers": [{"id": "1", "full_name": "Rina Levi", "is_verified": False}],
+              "mentions": ["best_friend"], "location": {"name": "Haifa, Israel"}}]
+    mock(respx_mock, load("ig_details.json"), posts)
+    r = await instagram.run(["https://www.instagram.com/me/"], settings, client)
+    post = next(e for e in r.evidence if e.url.endswith("/DDD/"))
+    assert "Rina Levi" in post.text and "best_friend" in post.text
+    assert r.extra["places"] == [{"place": "Haifa, Israel", "date": "2026-10-01", "url": "https://www.instagram.com/p/DDD/"}]
