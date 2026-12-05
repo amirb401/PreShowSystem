@@ -1,0 +1,9 @@
+{
+ "GitHub": {"username": "dl", "url_user": "https://github.com/dl", "site": {"tags": ["coding"]},
+   "status": {"site_name": "GitHub", "url": "https://github.com/dl", "status": "Claimed",
+     "ids": {"fullname": "Dana Levi", "bio": "PM at Acme", "location": "Tel Aviv", "image": "https://x/img.png", "links": "['https://danalevi.me']"}, "tags": ["coding"]}},
+ "Tinder": {"username": "dl", "url_user": "https://tinder.com/@dl", "site": {"tags": ["dating"]},
+   "status": {"site_name": "Tinder", "url": "https://tinder.com/@dl", "status": "Claimed", "ids": {}, "tags": ["dating"]}},
+ "Reddit": {"username": "dl", "url_user": "https://reddit.com/user/dl", "site": {"tags": ["discussion"]},
+   "status": {"site_name": "Reddit", "url": "https://reddit.com/user/dl", "status": "Available", "ids": {}, "tags": []}}
+}
