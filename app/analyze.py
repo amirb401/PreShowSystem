@@ -1,9 +1,12 @@
 """Stream Claude's findings and clean every line. Links come only from the evidence store."""
+import base64
 import json
 import re
 from typing import AsyncIterator
 
 import anthropic
+from google import genai
+from google.genai import types as gtypes
 
 from .config import Settings
 from .evidence import EvidenceStore
@@ -67,10 +70,35 @@ async def _text_stream(settings: Settings, content: list[dict]) -> AsyncIterator
             yield text
 
 
+def to_gemini_parts(content: list[dict]) -> list:
+    """Convert the Anthropic-style content blocks built by prompt.py into Gemini parts."""
+    parts = []
+    for b in content:
+        if b["type"] == "text":
+            parts.append(gtypes.Part.from_text(text=b["text"]))
+        elif b["type"] == "image":
+            src = b["source"]
+            parts.append(gtypes.Part.from_bytes(data=base64.b64decode(src["data"]), mime_type=src["media_type"]))
+    return parts
+
+
+async def _gemini_text_stream(settings: Settings, content: list[dict]) -> AsyncIterator[str]:
+    client = genai.Client(api_key=settings.gemini_api_key)
+    stream = await client.aio.models.generate_content_stream(
+        model=settings.gemini_model,
+        contents=[gtypes.Content(role="user", parts=to_gemini_parts(content))],
+        config=gtypes.GenerateContentConfig(system_instruction=SYSTEM_PROMPT, max_output_tokens=8000),
+    )
+    async for chunk in stream:
+        if chunk.text:
+            yield chunk.text
+
+
 async def stream_findings(store: EvidenceStore, images: list[dict], inp: ScanInput, settings: Settings) -> AsyncIterator[dict]:
     content = build_user_content(store, images, inp)
     buf = ""
-    async for piece in _text_stream(settings, content):
+    source = _gemini_text_stream if settings.ai_provider == "gemini" else _text_stream
+    async for piece in source(settings, content):
         buf += piece
         while "\n" in buf:
             line, buf = buf.split("\n", 1)

@@ -38,6 +38,11 @@ copy .env.example .env
 | `APIFY_TOKEN` | מומלץ | apify.com → Settings → API & Integrations ($5 קרדיט חודשי בחינם) |
 | `HIBP_API_KEY` | לא חובה | haveibeenpwned.com/API/Key (בערך $4.5 לחודש) |
 | `ANTHROPIC_MODEL` | לא חובה | ברירת מחדל `claude-sonnet-5-5` |
+| `AI_PROVIDER` | לא חובה | `anthropic` (ברירת מחדל) או `gemini` |
+| `GEMINI_API_KEY` | אם `AI_PROVIDER=gemini` | aistudio.google.com → Get API key. שימו לב: במסלול החינמי גוגל רשאית להשתמש בתוכן לשיפור המוצרים שלה |
+| `GEMINI_MODEL` | לא חובה | ברירת מחדל `gemini-3.8-flash` |
+
+כשבוחרים Gemini, לא צריך `ANTHROPIC_API_KEY`.
 
 הקובץ `.env` לא נכנס ל-git.
 
