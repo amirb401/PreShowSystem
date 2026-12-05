@@ -1,0 +1,79 @@
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main
+from app.config import Settings
+
+
+@pytest.fixture
+def client(monkeypatch):
+    s = Settings(token_secret="s" * 32, test_mode_code="pw", anthropic_api_key="k")
+    monkeypatch.setattr(main, "get_settings", lambda: s)
+    seen = {}
+
+    async def fake_scan(inp, images, settings, **kw):
+        seen["inp"], seen["images"] = inp, images
+        yield {"type": "status", "text": "x"}
+        yield {"type": "done"}
+    monkeypatch.setattr(main, "run_scan", fake_scan)
+    c = TestClient(main.app)
+    c.seen = seen
+    return c
+
+
+OK = {"name": "Dana Levi", "phone": "050-1234567", "email": "d@x.co", "usernames": "@dl", "consent": True, "test_code": "pw"}
+
+
+def token(client):
+    return client.post("/api/start", json=OK).json()["token"]
+
+
+def test_start_wrong_code(client):
+    assert client.post("/api/start", json={**OK, "test_code": "no"}).status_code == 401
+
+
+def test_start_bad_input(client):
+    r = client.post("/api/start", json={**OK, "consent": False})
+    assert r.status_code == 400 and r.json()["error"]
+
+
+def test_start_not_configured(client, monkeypatch):
+    monkeypatch.setattr(main, "get_settings", lambda: Settings())
+    assert client.post("/api/start", json=OK).status_code == 500
+
+
+def test_start_ok_then_analyze_streams(client):
+    r = client.post("/api/analyze", json={"images": []}, headers={"authorization": f"Bearer {token(client)}"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/x-ndjson")
+    assert [json.loads(l)["type"] for l in r.text.splitlines()] == ["status", "done"]
+    inp = client.seen["inp"]
+    assert inp.phone == "+972501234567" and inp.usernames == ["dl"] and inp.email == "d@x.co"
+
+
+def test_analyze_no_token(client):
+    assert client.post("/api/analyze", json={"images": []}).status_code == 401
+
+
+def test_too_many_images(client):
+    imgs = [{"media_type": "image/jpeg", "data": "AA"}] * 9
+    r = client.post("/api/analyze", json={"images": imgs}, headers={"authorization": f"Bearer {token(client)}"})
+    assert r.status_code == 400
+
+
+def test_bad_image_type(client):
+    r = client.post("/api/analyze", json={"images": [{"media_type": "image/gif", "data": "AA"}]},
+                    headers={"authorization": f"Bearer {token(client)}"})
+    assert r.status_code == 400
+
+
+def test_images_too_big(client):
+    r = client.post("/api/analyze", json={"images": [{"media_type": "image/jpeg", "data": "A" * 9_000_001}]},
+                    headers={"authorization": f"Bearer {token(client)}"})
+    assert r.status_code == 413
+
+
+def test_index_served(client):
+    r = client.get("/")
+    assert r.status_code == 200 and "מה" in r.text and r.headers["x-frame-options"] == "DENY"

@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>מה יודעים עליי? | בדיקת חשיפה ברשת</title>
+<meta name="description" content="גלו מה אדם זר יכול לדעת עליכם מהרשתות ומגוגל, ואיך להסתיר את זה." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800;900&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #0e1220; --card: #171c2e; --card2: #1d2338; --line: #2a3150; --text: #eef0f7; --muted: #9aa3c0;
+    --accent: #7c5cff; --accent2: #22d3ee; --danger: #ff6b6b; --warn: #fbbf24; --ok: #34d399; --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: "Heebo", system-ui, sans-serif; background:
+      radial-gradient(1000px 500px at 85% -10%, #2b1f66 0%, transparent 60%),
+      radial-gradient(800px 400px at 0% 110%, #0b3a4a 0%, transparent 60%), var(--bg);
+    color: var(--text); min-height: 100vh; line-height: 1.6;
+  }
+  a { color: var(--accent2); }
+  .wrap { max-width: 680px; margin: 0 auto; padding: 40px 20px 80px; }
+  header { text-align: center; margin-bottom: 28px; }
+  .eyebrow { display: inline-block; font-size: 13px; color: var(--accent2); border: 1px solid #22d3ee55; border-radius: 999px; padding: 4px 12px; margin-bottom: 14px; }
+  h1 { font-size: clamp(30px, 6vw, 44px); line-height: 1.15; margin: 0 0 12px; font-weight: 800; }
+  h1 span { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lead { color: var(--muted); font-size: 17px; margin: 0 auto; max-width: 520px; }
+  .steps { display: flex; gap: 8px; justify-content: center; margin: 26px 0 18px; }
+  .dot { width: 34px; height: 6px; border-radius: 99px; background: var(--line); transition: .3s; }
+  .dot.on { background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 26px; }
+  .card h2 { margin: 0 0 6px; font-size: 22px; }
+  .card p.sub { margin: 0 0 20px; color: var(--muted); }
+  label.f { display: block; font-weight: 500; margin: 14px 0 6px; }
+  input[type=text], input[type=tel] { width: 100%; padding: 13px 14px; border-radius: 12px; border: 1px solid var(--line); background: #0f1426; color: var(--text); font: inherit; font-size: 16px; outline: none; }
+  input:focus { border-color: var(--accent); }
+  input.code { letter-spacing: 8px; text-align: center; font-size: 24px; direction: ltr; }
+  .consent { display: flex; gap: 10px; align-items: flex-start; margin: 18px 0 4px; font-size: 14px; color: var(--muted); cursor: pointer; }
+  .consent input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--accent); flex-shrink: 0; }
+  button.primary { width: 100%; margin-top: 20px; padding: 14px; border: 0; border-radius: 12px; font: inherit; font-weight: 700; font-size: 17px; color: white; cursor: pointer; background: linear-gradient(90deg, var(--accent), #5b8cff); }
+  button.primary:disabled { opacity: .45; cursor: not-allowed; }
+  button.ghost { width: 100%; margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--text); font: inherit; font-weight: 500; cursor: pointer; }
+  button.link { background: none; border: 0; color: var(--accent2); font: inherit; cursor: pointer; padding: 0; text-decoration: underline; }
+  .err { color: var(--danger); font-size: 14px; margin-top: 12px; min-height: 1em; }
+  .hidden { display: none !important; }
+  .howto { display: grid; gap: 12px; margin-bottom: 18px; }
+  .howto details { background: #0f1426; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .howto summary { cursor: pointer; font-weight: 700; }
+  .howto ol { margin: 10px 0 0; padding-inline-start: 20px; color: var(--muted); }
+  .drop { border: 2px dashed var(--line); border-radius: 14px; padding: 26px; text-align: center; color: var(--muted); cursor: pointer; transition: .2s; }
+  .drop.over, .drop:hover { border-color: var(--accent); color: var(--text); }
+  .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 10px; margin-top: 14px; }
+  .thumb { position: relative; aspect-ratio: 9/16; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .thumb span { position: absolute; bottom: 4px; right: 4px; background: #000a; color: #fff; font-size: 12px; border-radius: 6px; padding: 0 6px; }
+  .thumb button { position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: #000a; color: white; cursor: pointer; }
+
+  /* ---------- report ---------- */
+  .hero { display: flex; align-items: center; gap: 20px; margin-bottom: 8px; }
+  .ring { --p: 0; width: 96px; height: 96px; flex-shrink: 0; border-radius: 50%; display: grid; place-items: center;
+    background: conic-gradient(var(--ringc, var(--accent2)) calc(var(--p) * 1%), var(--line) 0); transition: --p 1s; }
+  .ring div { width: 78px; height: 78px; border-radius: 50%; background: var(--card); display: grid; place-items: center; text-align: center; line-height: 1.1; }
+  .ring b { font-size: 28px; font-weight: 900; }
+  .ring small { font-size: 11px; color: var(--muted); }
+  .hero h2 { font-size: 22px; margin: 0 0 4px; }
+  .hero p { margin: 0; color: var(--muted); }
+  .status { display: flex; align-items: center; gap: 10px; color: var(--muted); margin: 14px 0; }
+  .spin { width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--accent2); border-radius: 50%; animation: s .8s linear infinite; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  .facts { display: grid; gap: 12px; margin-top: 18px; }
+  .fact { background: var(--card2); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; border-inline-start: 4px solid var(--accent2); animation: in .4s ease both; }
+  .fact.high { border-inline-start-color: var(--danger); }
+  .fact.medium { border-inline-start-color: var(--warn); }
+  .fact.low { border-inline-start-color: var(--ok); }
+  @keyframes in { from { opacity: 0; transform: translateY(8px); } }
+  .fact .cat { font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+  .fact .say { font-size: 20px; font-weight: 800; margin: 4px 0 8px; line-height: 1.35; }
+  .fact .src { font-size: 14px; color: var(--muted); }
+  .fact .src a { word-break: break-all; }
+  .fact details { margin-top: 8px; font-size: 14px; }
+  .fact summary { cursor: pointer; color: var(--accent2); }
+  .fact details p { margin: 6px 0 0; color: var(--text); }
+  .badge { font-size: 12px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); }
+  .badge.high { color: var(--danger); border-color: #ff6b6b66; }
+  .badge.medium { color: var(--warn); border-color: #fbbf2466; }
+  .badge.low { color: var(--ok); border-color: #34d39966; }
+  .section-title { font-size: 18px; font-weight: 800; margin: 28px 0 10px; color: var(--accent2); }
+  .tips li, .sources li, .extra li { margin: 6px 0; }
+  .tips, .sources, .extra ul { padding-inline-start: 20px; color: var(--text); }
+  .sources small { color: var(--muted); }
+  .note { font-size: 13px; color: var(--muted); text-align: center; margin-top: 22px; }
+
+  @media print {
+    body { background: #fff; color: #111; }
+    .wrap { padding: 0; max-width: none; }
+    header .lead, .steps, .note, .noprint, #step1, #step2, #step3 { display: none !important; }
+    .card, .fact { background: #fff; border-color: #ccc; color: #111; box-shadow: none; }
+    .fact { break-inside: avoid; }
+    .fact details { display: block; }
+    .fact details > p { display: block !important; }
+    .ring div { background: #fff; }
+    .hero p, .fact .cat, .fact .src, .sources small { color: #555; }
+    a { color: #1a56db; }
+    h1 span { color: #111; -webkit-text-fill-color: #111; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">בדיקת חשיפה ברשת</div>
+    <h1>מה <span>יודעים</span> עליך?</h1>
+    <p class="lead">אנחנו מחפשים אותך בגוגל וקוראים את הפרופילים שלך כמו זר, ומראים לך בדיוק מה אפשר לדעת עליך, מאיפה, ואיך להעלים את זה.</p>
+  </header>
+
+  <div class="steps"><div class="dot on" id="d1"></div><div class="dot" id="d2"></div><div class="dot" id="d3"></div><div class="dot" id="d4"></div></div>
+
+  <!-- STEP 1 -->
+  <section class="card" id="step1">
+    <h2>נתחיל</h2>
+    <p class="sub">נשלח קוד ב-SMS כדי לוודא שהמספר שלך. כך אף אחד לא יכול לבדוק מישהו אחר.</p>
+    <label class="f" for="name">שם מלא</label>
+    <input type="text" id="name" autocomplete="name" placeholder="ישראל ישראלי" />
+    <label class="f" for="phone">מספר נייד</label>
+    <input type="tel" id="phone" autocomplete="tel" inputmode="tel" placeholder="050-1234567" dir="ltr" />
+    <label class="consent">
+      <input type="checkbox" id="consent" />
+      <span>אני מאשר/ת שהשם, המספר והפרופילים שאעלה הם שלי, ושאני מבקש/ת לבדוק מידע ציבורי עליי בלבד. ידוע לי שהמידע נשלח לניתוח AI ואינו נשמר באתר.</span>
+    </label>
+    <button class="primary" id="sendBtn" disabled>שלחו לי קוד</button>
+    <div class="err" id="err1"></div>
+  </section>
+
+  <!-- STEP 2 -->
+  <section class="card hidden" id="step2">
+    <h2 id="codeTitle">הזינו את הקוד</h2>
+    <p class="sub" id="codeSub">שלחנו קוד ל-<span id="phoneShown" dir="ltr"></span></p>
+    <p class="sub hidden" id="testSub">🧪 האתר במצב בדיקה ולא נשלח SMS. הזינו את סיסמת הבדיקה שהגדרתם בנטליפיי.</p>
+    <input type="text" class="code" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="••••••" />
+    <button class="primary" id="verifyBtn">אימות</button>
+    <div class="err" id="err2"></div>
+    <p style="margin:14px 0 0;font-size:14px;color:var(--muted)">לא הגיע? <button class="link" id="resendBtn">שליחה מחדש</button> · <button class="link" id="backBtn">שינוי מספר</button></p>
+  </section>
+
+  <!-- STEP 3 -->
+  <section class="card hidden" id="step3">
+    <h2>רוצים דוח מלא? הוסיפו צילומי מסך</h2>
+    <p class="sub">את גוגל אנחנו בודקים בעצמנו. כדי שנדע גם מה רואים עליכם בפייסבוק ובאינסטגרם, צלמו את הפרופיל <b>כפי שזר רואה אותו</b>: עמוד ראשי, פוסטים, הייליטס ו"אודות". עד 8 תמונות.</p>
+    <div class="howto">
+      <details>
+        <summary>איך רואים את הפייסבוק שלי כמו זר?</summary>
+        <ol>
+          <li>נכנסים לפרופיל שלכם.</li>
+          <li>לוחצים על שלוש הנקודות (···) ליד "עריכת פרופיל".</li>
+          <li>בוחרים "הצג בתור" (View As). זה מה שהציבור רואה.</li>
+          <li>מצלמים את העמוד, גוללים, ומצלמים גם את "אודות" ופוסטים.</li>
+        </ol>
+      </details>
+      <details>
+        <summary>איך רואים את האינסטגרם שלי כמו זר?</summary>
+        <ol>
+          <li>פותחים דפדפן בחלון גלישה בסתר (Incognito).</li>
+          <li>נכנסים ל-instagram.com/<b>שם-המשתמש-שלכם</b> בלי להתחבר.</li>
+          <li>אם החשבון פרטי, זר רואה רק תמונה, ביו ומספר עוקבים. צלמו את זה.</li>
+          <li>אם הוא ציבורי, צלמו את הפרופיל, כמה פוסטים והייליטס.</li>
+        </ol>
+      </details>
+    </div>
+    <div class="drop" id="drop">
+      <div style="font-size:30px">📸</div>
+      <div><b>לחצו לבחירת צילומי מסך</b> או גררו לכאן</div>
+      <input type="file" id="file" accept="image/*" multiple class="hidden" />
+    </div>
+    <div class="thumbs" id="thumbs"></div>
+    <button class="primary" id="analyzeBtn">מה יודעים עליי? 🔮</button>
+    <div class="err" id="err3"></div>
+  </section>
+
+  <!-- STEP 4: report -->
+  <section class="card hidden" id="step4">
+    <div class="hero">
+      <div class="ring" id="ring"><div><b id="score">?</b><small>ציון חשיפה</small></div></div>
+      <div>
+        <h2 id="headline">אנחנו מתחילים לקרוא אותך…</h2>
+        <p id="who"></p>
+      </div>
+    </div>
+    <div class="status" id="status"><div class="spin"></div><span id="statusText">מתחילים…</span></div>
+    <div class="err" id="err4"></div>
+
+    <div class="facts" id="facts"></div>
+
+    <div id="tipsWrap" class="hidden">
+      <div class="section-title">מה לעשות עכשיו</div>
+      <ol class="tips" id="tips"></ol>
+    </div>
+
+    <div id="srcWrap" class="hidden">
+      <div class="section-title">מאיפה השגנו את המידע</div>
+      <ul class="sources" id="sources"></ul>
+    </div>
+
+    <div class="extra hidden" id="extra">
+      <div class="section-title">עוד דברים שכדאי לבדוק</div>
+      <ul>
+        <li>בגוגל יש כלי לבקשת הסרה של תוצאות עם הטלפון, הכתובת או המייל שלכם: <a href="https://myactivity.google.com/results-about-you" target="_blank" rel="noopener">"תוצאות לגביך"</a>.</li>
+        <li>אפליקציות זיהוי מתקשר, כמו Truecaller, Me ו-Sync.me, מציגות את השם שלכם לכל מי שמתקשר. ב-Truecaller אפשר לבקש הסרה ב<a href="https://www.truecaller.com/unlisting" target="_blank" rel="noopener">עמוד ההסרה</a>. בשאר האפליקציות מחפשים "הסרה" או "Unlist" בהגדרות.</li>
+        <li>בדקו אם המייל שלכם דלף ב<a href="https://haveibeenpwned.com" target="_blank" rel="noopener">Have I Been Pwned</a>. אם כן, החליפו סיסמאות והפעילו אימות דו-שלבי.</li>
+      </ul>
+      <div class="noprint">
+        <button class="primary" id="pdfBtn">שמירת הדוח כ-PDF</button>
+        <button class="ghost" id="againBtn">בדיקה עם צילומי מסך נוספים</button>
+      </div>
+    </div>
+  </section>
+
+  <p class="note">🔒 אנחנו לא שומרים את השם, המספר, התמונות או הדוח.</p>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const state = { token: null, name: "", phone: "", images: [], testMode: false };
+  const MAX_IMAGES = 8, MAX_SIDE = 1568;
+  const CAT = {
+    family: ["👨‍👩‍👧", "משפחה"], work: ["💼", "עבודה"], education: ["🎓", "לימודים וצבא"], travel: ["✈️", "טיולים"],
+    home: ["🏠", "מגורים"], pets: ["🐶", "חיות מחמד"], routine: ["🕒", "שגרה"], contact: ["📞", "פרטי קשר"],
+    hobbies: ["🎸", "תחביבים"], sensitive: ["⚠️", "מידע רגיש"], other: ["🔎", "עוד"],
+  };
+  const RISK = { high: "סיכון גבוה", medium: "סיכון בינוני", low: "סיכון נמוך" };
+
+  function show(step) {
+    ["step1", "step2", "step3", "step4"].forEach((s, i) => {
+      $(s).classList.toggle("hidden", s !== step);
+      $("d" + (i + 1)).classList.toggle("on", i < Number(step.slice(-1)));
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  async function post(url, body, token) {
+    const headers = { "content-type": "application/json" };
+    if (token) headers.authorization = "Bearer " + token;
+    return fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+  }
+  async function readError(res) {
+    try { return (await res.json()).error || "משהו השתבש"; } catch { return "משהו השתבש"; }
+  }
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+  // ---- Step 1
+  const validate1 = () => {
+    $("sendBtn").disabled = !($("consent").checked && $("name").value.trim().length >= 2 && $("phone").value.replace(/\D/g, "").length >= 9);
+  };
+  ["name", "phone"].forEach((id) => $(id).addEventListener("input", validate1));
+  $("consent").addEventListener("change", validate1);
+
+  async function sendCode() {
+    $("err1").textContent = ""; $("err2").textContent = "";
+    $("sendBtn").disabled = true;
+    state.name = $("name").value.trim();
+    state.phone = $("phone").value.trim();
+    try {
+      const res = await post("/api/send-code", { name: state.name, phone: state.phone, consent: $("consent").checked });
+      if (!res.ok) { $("err1").textContent = await readError(res); return false; }
+      const info = await res.json().catch(() => ({}));
+      state.testMode = !!info.testMode;
+      $("phoneShown").textContent = state.phone;
+      $("codeTitle").textContent = state.testMode ? "מצב בדיקה" : "הזינו את הקוד";
+      $("codeSub").classList.toggle("hidden", state.testMode);
+      $("testSub").classList.toggle("hidden", !state.testMode);
+      $("code").inputMode = state.testMode ? "text" : "numeric";
+      $("code").maxLength = state.testMode ? 64 : 10;
+      show("step2"); $("code").focus();
+      return true;
+    } catch { $("err1").textContent = "אין חיבור. נסו שוב."; return false; }
+    finally { validate1(); }
+  }
+  $("sendBtn").addEventListener("click", sendCode);
+  $("resendBtn").addEventListener("click", async () => { if (await sendCode()) $("err2").textContent = "נשלח קוד חדש"; });
+  $("backBtn").addEventListener("click", () => show("step1"));
+
+  // ---- Step 2
+  async function verify() {
+    $("err2").textContent = "";
+    const code = state.testMode ? $("code").value.trim() : $("code").value.replace(/\D/g, "");
+    if (!code || (!state.testMode && code.length < 4)) { $("err2").textContent = state.testMode ? "הזינו את סיסמת הבדיקה" : "הזינו את הקוד שקיבלתם"; return; }
+    $("verifyBtn").disabled = true;
+    try {
+      const res = await post("/api/verify-code", { name: state.name, phone: state.phone, code, consent: $("consent").checked });
+      if (!res.ok) { $("err2").textContent = await readError(res); return; }
+      state.token = (await res.json()).token;
+      show("step3");
+    } catch { $("err2").textContent = "אין חיבור. נסו שוב."; }
+    finally { $("verifyBtn").disabled = false; }
+  }
+  $("verifyBtn").addEventListener("click", verify);
+  $("code").addEventListener("keydown", (e) => { if (e.key === "Enter") verify(); });
+
+  // ---- Step 3
+  async function compress(file) {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    const url = c.toDataURL("image/jpeg", 0.8);
+    return { media_type: "image/jpeg", data: url.split(",")[1], url };
+  }
+  async function addFiles(files) {
+    $("err3").textContent = "";
+    for (const f of files) {
+      if (!f.type.startsWith("image/")) continue;
+      if (state.images.length >= MAX_IMAGES) { $("err3").textContent = `עד ${MAX_IMAGES} צילומי מסך`; break; }
+      try { state.images.push(await compress(f)); } catch { $("err3").textContent = "לא הצלחנו לקרוא אחת התמונות"; }
+    }
+    renderThumbs();
+  }
+  function renderThumbs() {
+    $("thumbs").innerHTML = "";
+    state.images.forEach((img, i) => {
+      const d = el("div", "thumb");
+      const im = el("img"); im.src = img.url; im.alt = `צילום מסך ${i + 1}`;
+      const n = el("span", null, String(i + 1));
+      const b = el("button", null, "✕"); b.setAttribute("aria-label", "הסרה");
+      b.onclick = () => { state.images.splice(i, 1); renderThumbs(); };
+      d.append(im, n, b); $("thumbs").appendChild(d);
+    });
+    $("analyzeBtn").textContent = state.images.length ? "מה יודעים עליי? 🔮" : "בדיקה בגוגל בלבד 🔮";
+  }
+  renderThumbs();
+  const drop = $("drop");
+  drop.addEventListener("click", () => $("file").click());
+  $("file").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer.files); });
+
+  // ---- Step 4: streamed report
+  let sources;
+  function resetReport() {
+    sources = new Map();
+    $("facts").innerHTML = ""; $("tips").innerHTML = ""; $("sources").innerHTML = ""; $("err4").textContent = "";
+    ["tipsWrap", "srcWrap", "extra"].forEach((id) => $(id).classList.add("hidden"));
+    $("score").textContent = "?"; $("ring").style.setProperty("--p", 0);
+    $("headline").textContent = "אנחנו מתחילים לקרוא אותך…";
+    $("who").textContent = `${state.name} · ${state.phone}`;
+    $("status").classList.remove("hidden"); $("statusText").textContent = "מתחילים…";
+  }
+  function addFact(f) {
+    const card = el("div", "fact " + f.risk);
+    const [icon, label] = CAT[f.category] || CAT.other;
+    const top = el("div", "cat");
+    top.append(el("span", null, `${icon} ${label}`), el("span", "badge " + f.risk, RISK[f.risk]));
+    const say = el("div", "say", f.text);
+    const src = el("div", "src");
+    src.append("מקור: ");
+    if (f.url) {
+      const a = el("a", null, f.source || f.url); a.href = f.url; a.target = "_blank"; a.rel = "noopener nofollow";
+      src.append(a);
+    } else src.append(f.source || "צילומי המסך שהעלית");
+    card.append(top, say, src);
+    if (f.confidence === "low") card.append(el("div", "src", "⚠️ לא בטוח שזה עליך. ייתכן שזה מישהו אחר עם אותו שם."));
+    if (f.fix) {
+      const d = el("details"); d.append(el("summary", null, "איך מעלימים את זה?"), el("p", null, f.fix));
+      card.append(d);
+    }
+    $("facts").appendChild(card);
+    const key = f.url || f.source || "צילומי המסך שהעלית";
+    const s = sources.get(key) || { url: f.url, label: f.source || f.url || "צילומי המסך שהעלית", count: 0 };
+    s.count++; sources.set(key, s);
+  }
+  function renderSources() {
+    if (!sources.size) return;
+    $("sources").innerHTML = "";
+    for (const s of sources.values()) {
+      const li = el("li");
+      if (s.url) { const a = el("a", null, s.label); a.href = s.url; a.target = "_blank"; a.rel = "noopener nofollow"; li.append(a); }
+      else li.append(s.label);
+      li.append(" ", el("small", null, `· ${s.count === 1 ? "ממצא אחד" : s.count + " ממצאים"}`));
+      $("sources").appendChild(li);
+    }
+    $("srcWrap").classList.remove("hidden");
+  }
+  function setSummary(o) {
+    $("score").textContent = o.score;
+    $("ring").style.setProperty("--p", o.score * 10);
+    $("ring").style.setProperty("--ringc", o.score >= 7 ? "var(--danger)" : o.score >= 4 ? "var(--warn)" : "var(--ok)");
+    if (o.headline) $("headline").textContent = o.headline;
+  }
+  function handle(o) {
+    if (o.type === "status") $("statusText").textContent = o.text;
+    else if (o.type === "fact") { $("statusText").textContent = "עוד רגע… ממשיכים לחשוף"; addFact(o); }
+    else if (o.type === "tip") { $("tips").appendChild(el("li", null, o.text)); $("tipsWrap").classList.remove("hidden"); }
+    else if (o.type === "summary") setSummary(o);
+    else if (o.type === "error") $("err4").textContent = o.text;
+  }
+
+  $("analyzeBtn").addEventListener("click", async () => {
+    show("step4"); resetReport();
+    try {
+      const res = await post("/api/analyze", { images: state.images.map(({ media_type, data }) => ({ media_type, data })) }, state.token);
+      if (!res.ok) {
+        $("err4").textContent = await readError(res);
+        if (res.status === 401) setTimeout(() => show("step1"), 2500);
+        return;
+      }
+      const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, i); buf = buf.slice(i + 1);
+          try { handle(JSON.parse(line)); } catch {}
+        }
+      }
+      if (!$("facts").children.length && $("score").textContent === "?") $("err4").textContent ||= "לא התקבל דוח. נסו שוב.";
+    } catch { $("err4").textContent = "החיבור נקטע. נסו שוב."; }
+    finally {
+      $("status").classList.add("hidden");
+      renderSources();
+      $("extra").classList.remove("hidden");
+    }
+  });
+
+  $("pdfBtn").addEventListener("click", () => window.print());
+  $("againBtn").addEventListener("click", () => show("step3"));
+})();
+</script>
+</body>
+</html>
