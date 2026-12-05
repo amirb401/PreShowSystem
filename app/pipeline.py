@@ -1,0 +1,158 @@
+"""Staged scan: run sources in parallel under per-source timeouts and one overall deadline,
+stream NDJSON-ready events, then stream the AI findings. Nothing is persisted."""
+import asyncio
+import logging
+import tempfile
+from pathlib import Path
+from typing import AsyncIterator, Awaitable, Callable
+from urllib.parse import urlsplit
+
+import httpx
+
+from .analyze import stream_findings
+from .config import Settings
+from .evidence import EvidenceStore, social_candidates
+from .inputs import ScanInput
+from .phone import mask_phone
+from .sources import facebook, google, hibp, holehe_src, instagram, maigret_src
+from .sources.base import SkipSource, SourceResult
+
+log = logging.getLogger(__name__)
+
+DEADLINE_S = 150.0
+TIMEOUTS = {"google": 15, "email": 60, "accounts": 120, "breaches": 15, "instagram": 120, "facebook": 120}
+IG_CAP = 2
+
+Source = Callable[[dict], Awaitable[SourceResult]]
+
+DEFAULT_SOURCES: dict[str, Source] = {
+    "google": lambda c: google.run(c["inp"], c["settings"], c["client"]),
+    "accounts": lambda c: maigret_src.run(c["inp"], c["settings"], Path(c["tmp_dir"]), timeout=TIMEOUTS["accounts"] - 5),
+    "email": lambda c: holehe_src.run(c["inp"], c["settings"]),
+    "breaches": lambda c: hibp.run(c["inp"], c["settings"], c["client"]),
+    "instagram": lambda c: instagram.run(c["urls"], c["settings"], c["client"], via=c["via"]),
+    "facebook": lambda c: facebook.run(c["urls"], c["settings"], c["client"], via=next(iter(c["via"].values()), "username")),
+}
+
+NOTHING_FOUND = "לא מצאנו עליך כמעט כלום. העלו צילומי מסך של הפרופילים כדי לקבל תמונה מלאה."
+
+
+def _handle(url: str) -> str:
+    segs = [s for s in urlsplit(url).path.split("/") if s]
+    return segs[0].lower() if segs else ""
+
+
+async def _run_one(key: str, fn: Source, ctx: dict) -> SourceResult:
+    try:
+        return await asyncio.wait_for(fn(ctx), TIMEOUTS[key])
+    except SkipSource as e:
+        return SourceResult(key=key, state="skipped", note=str(e))
+    except (asyncio.TimeoutError, TimeoutError):
+        return SourceResult(key=key, state="failed", note="timeout")
+    except Exception as e:  # any source bug or network error: report and keep going
+        log.warning("source %s failed: %s", key, type(e).__name__)
+        return SourceResult(key=key, state="failed", note="error")
+
+
+async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
+                   sources: dict[str, Source] | None = None, analyzer=None) -> AsyncIterator[dict]:
+    sources = sources or DEFAULT_SOURCES
+    analyzer = analyzer or stream_findings
+    store = EvidenceStore()
+    tmp = tempfile.TemporaryDirectory(prefix="scan-", ignore_cleanup_errors=True)
+    accounts: list[dict] = []
+    acc_sensitive = {"accounts": 0, "email": 0}
+    places: list[dict] = []
+    tasks: dict[asyncio.Task, str] = {}
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + DEADLINE_S
+    log.info("scan start %s", mask_phone(inp.phone))
+
+    def result_events(r: SourceResult) -> list[dict]:
+        store.add(r.evidence)
+        out = [{"type": "source", "key": r.key, "state": r.state, "count": r.count, "note": r.note}]
+        if r.key in ("accounts", "email") and r.state == "done":
+            accounts.extend(r.extra.get("accounts", []))
+            acc_sensitive[r.key] = r.extra.get("sensitive_count", 0)
+            out.append({"type": "accounts", "items": list(accounts), "sensitive_count": sum(acc_sensitive.values())})
+        if r.key == "breaches" and r.state == "done":
+            out.append({"type": "breaches", "items": r.extra.get("breaches", []),
+                        "sensitive_count": r.extra.get("sensitive_count", 0)})
+        if r.key == "instagram" and r.state == "done":
+            places.extend(r.extra.get("places", []))
+            out.append({"type": "places", "items": list(places), "private": r.extra.get("private", [])})
+        return out
+
+    async with httpx.AsyncClient(follow_redirects=True) as client:
+        base_ctx = {"inp": inp, "settings": settings, "client": client, "tmp_dir": tmp.name, "urls": [], "via": {}}
+
+        def start(key: str, **extra) -> dict:
+            t = asyncio.create_task(_run_one(key, sources[key], {**base_ctx, **extra}))
+            tasks[t] = key
+            return {"type": "source", "key": key, "state": "running"}
+
+        async def drain():
+            """Yield events as tasks finish; on the overall deadline, cancel the rest as timed out."""
+            pending = set(tasks)
+            while pending:
+                remaining = deadline - loop.time()
+                done, pending = await asyncio.wait(pending, timeout=max(0, remaining),
+                                                   return_when=asyncio.FIRST_COMPLETED)
+                for t in done:
+                    tasks.pop(t, None)
+                    for e in result_events(t.result()):
+                        yield e
+                if not done and pending:
+                    for t in pending:
+                        t.cancel()
+                        key = tasks.pop(t)
+                        for e in result_events(SourceResult(key=key, state="failed", note="timeout")):
+                            yield e
+                    pending = set()
+
+        try:
+            # ---- Stage 1
+            ig_urls = [f"https://www.instagram.com/{u}/" for u in inp.usernames][:IG_CAP]
+            starts = [start(k) for k in ("google", "accounts", "email", "breaches")]
+            if ig_urls:
+                starts.append(start("instagram", urls=ig_urls, via={u: "provided" for u in ig_urls}))
+            for e in starts:
+                yield e
+            async for e in drain():
+                yield e
+
+            # ---- Stage 2: social accounts discovered through strong identifiers only
+            scraped = {_handle(u) for u in ig_urls}
+            more_ig = [u for u in social_candidates(store, "instagram", []) if _handle(u) not in scraped]
+            more_ig = more_ig[:max(0, IG_CAP - len(ig_urls))]
+            fb = social_candidates(store, "facebook", [])
+            via_of = {e.url: e.via for e in store.all()}
+            stage2 = []
+            if more_ig and loop.time() < deadline:
+                stage2.append(start("instagram", urls=more_ig, via={u: via_of.get(u, "username") for u in more_ig}))
+            if fb and loop.time() < deadline:
+                stage2.append(start("facebook", urls=fb, via={u: via_of.get(u, "username") for u in fb}))
+            for e in stage2:
+                yield e
+            async for e in drain():
+                yield e
+
+            # ---- Stage 3: analysis
+            if not store.all() and not images:
+                yield {"type": "summary", "score": 1, "headline": NOTHING_FOUND}
+            else:
+                yield {"type": "status", "text": "מנתחים את כל מה שמצאנו…"}
+                try:
+                    async for o in analyzer(store, images, inp, settings):
+                        yield o
+                except Exception as e:
+                    log.warning("analysis failed: %s", type(e).__name__)
+                    yield {"type": "error", "text": "הניתוח נכשל. הרשימות למטה עדיין נכונות. נסו שוב בעוד רגע."}
+            yield {"type": "done"}
+        finally:
+            for t in list(tasks):
+                t.cancel()
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
+            tmp.cleanup()
+            log.info("scan end %s evidence=%d", mask_phone(inp.phone), len(store.all()))

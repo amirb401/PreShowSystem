@@ -1,0 +1,150 @@
+import asyncio
+from pathlib import Path
+
+import pytest
+
+from app import pipeline
+from app.inputs import ScanInput
+from app.sources.base import SkipSource, SourceResult
+from tests.helpers import ev
+
+
+def make_sources(**over):
+    """Fake sources. Each has the same call shape the pipeline uses: (ctx) -> SourceResult."""
+    calls = {}
+
+    def rec(key, result=None, exc=None, delay=0.0):
+        async def f(ctx):
+            calls.setdefault(key, []).append(ctx)
+            await asyncio.sleep(delay)
+            if exc:
+                raise exc
+            return result or SourceResult(key=key, state="done")
+        return f
+
+    srcs = {
+        "google": rec("google", SourceResult("google", "done", [ev("google", "https://a.com", via="phone")], 1)),
+        "accounts": rec("accounts", SourceResult("accounts", "done", [], 0, extra={"accounts": [{"site": "GitHub", "url": "https://github.com/dl", "certain": False}], "sensitive_count": 1})),
+        "email": rec("email", SourceResult("email", "done", [], 0, extra={"accounts": [{"site": "spotify", "url": "https://spotify.com", "certain": True}], "sensitive_count": 0})),
+        "breaches": rec("breaches", SourceResult("breaches", "done", [], 0, extra={"breaches": [], "sensitive_count": 0})),
+        "instagram": rec("instagram", SourceResult("instagram", "done", [], 0, extra={"places": [{"place": "Bangkok", "date": "2025-07-15", "url": "https://www.instagram.com/p/B/"}], "private": []})),
+        "facebook": rec("facebook"),
+    }
+    for k, v in over.items():
+        srcs[k] = rec(k, **v) if isinstance(v, dict) else v
+    return srcs, calls
+
+
+async def fake_analyzer(store, images, inp, settings):
+    yield {"type": "fact", "text": "x", "url": ""}
+    yield {"type": "summary", "score": 5, "headline": "h"}
+
+
+async def collect(gen):
+    return [e async for e in gen]
+
+
+INP = ScanInput(name="Dana Levi", phone="+972501234567", email="d@x.co", usernames=["dl"])
+
+
+async def test_events_order_and_done(settings):
+    srcs, calls = make_sources()
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    assert evs[0]["type"] == "source" and evs[0]["state"] == "running"
+    assert evs[-1]["type"] == "done" and any(e["type"] == "fact" for e in evs)
+    acc = [e for e in evs if e["type"] == "accounts"][-1]
+    assert {a["site"] for a in acc["items"]} == {"GitHub", "spotify"} and acc["sensitive_count"] == 1
+    assert next(e for e in evs if e["type"] == "places")["items"][0]["place"] == "Bangkok"
+    # instagram ran in stage 1 for the provided username
+    assert calls["instagram"][0]["urls"] == ["https://www.instagram.com/dl/"]
+
+
+async def test_failing_source_does_not_stop_scan(settings):
+    srcs, _ = make_sources(google={"exc": RuntimeError("boom")})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    g = [e for e in evs if e["type"] == "source" and e["key"] == "google"]
+    assert g[-1]["state"] == "failed" and evs[-1]["type"] == "done"
+
+
+async def test_skip_source(settings):
+    srcs, _ = make_sources(breaches={"exc": SkipSource("no key")})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    b = [e for e in evs if e["type"] == "source" and e["key"] == "breaches"][-1]
+    assert b["state"] == "skipped" and b["note"] == "no key"
+
+
+async def test_stage2_uses_strong_urls_only(settings):
+    srcs, calls = make_sources(google={"result": SourceResult("google", "done", [
+        ev("google", "https://instagram.com/stranger", via="name"),
+        ev("google", "https://www.facebook.com/dana.levi", via="phone")], 2)})
+    await collect(pipeline.run_scan(ScanInput(name="Dana Levi", phone="+972501234567"), [], settings, sources=srcs, analyzer=fake_analyzer))
+    assert "instagram" not in calls
+    assert calls["facebook"][0]["urls"] == ["https://www.facebook.com/dana.levi"]
+
+
+async def test_stage2_instagram_found_by_phone(settings):
+    srcs, calls = make_sources(google={"result": SourceResult("google", "done", [ev("google", "https://instagram.com/found", via="phone")], 1)})
+    await collect(pipeline.run_scan(ScanInput(phone="+972501234567"), [], settings, sources=srcs, analyzer=fake_analyzer))
+    assert calls["instagram"][0]["urls"] == ["https://instagram.com/found"]
+
+
+async def test_stage2_does_not_rescrape_provided(settings):
+    srcs, calls = make_sources(accounts={"result": SourceResult("accounts", "done", [ev("accounts", "https://www.instagram.com/dl", via="username")], 1, extra={"accounts": [], "sensitive_count": 0})})
+    await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    assert len(calls["instagram"]) == 1
+
+
+async def test_timeout_marks_failed(settings, monkeypatch):
+    monkeypatch.setitem(pipeline.TIMEOUTS, "google", 0.05)
+    srcs, _ = make_sources(google={"delay": 1.0})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    g = [e for e in evs if e["type"] == "source" and e["key"] == "google"][-1]
+    assert g["state"] == "failed" and g["note"] == "timeout"
+
+
+async def test_overall_deadline(settings, monkeypatch):
+    monkeypatch.setattr(pipeline, "DEADLINE_S", 0.1)
+    srcs, _ = make_sources(accounts={"delay": 2.0})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    a = [e for e in evs if e["type"] == "source" and e["key"] == "accounts"][-1]
+    assert a["state"] == "failed" and a["note"] == "timeout" and evs[-1]["type"] == "done"
+
+
+async def test_nothing_found_summary(settings):
+    empty = {k: {"result": SourceResult(k, "done")} for k in ("google", "accounts", "email", "breaches", "instagram", "facebook")}
+    srcs, _ = make_sources(**empty)
+    called = []
+
+    async def an(*a):
+        called.append(1)
+        yield {}
+    evs = await collect(pipeline.run_scan(ScanInput(name="Dana Levi"), [], settings, sources=srcs, analyzer=an))
+    assert not called and any(e["type"] == "summary" and e["score"] == 1 for e in evs) and evs[-1]["type"] == "done"
+
+
+async def test_analyzer_error_reported(settings):
+    srcs, _ = make_sources()
+
+    async def bad(*a):
+        raise RuntimeError("api down")
+        yield {}
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=bad))
+    assert any(e["type"] == "error" for e in evs) and evs[-1]["type"] == "done"
+
+
+async def test_cancel_cleans_temp(settings):
+    seen = {}
+
+    async def slow_accounts(ctx):
+        seen["tmp"] = Path(ctx["tmp_dir"])
+        await asyncio.sleep(10)
+    srcs, _ = make_sources(accounts=slow_accounts)
+    gen = pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer)
+    await gen.__anext__()
+    for _ in range(20):
+        if "tmp" in seen:
+            break
+        await asyncio.sleep(0.01)
+    assert seen["tmp"].exists()
+    await gen.aclose()
+    assert not seen["tmp"].exists()
