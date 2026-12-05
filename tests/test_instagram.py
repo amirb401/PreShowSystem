@@ -71,3 +71,12 @@ async def test_current_apify_shape_tagged_fullname_mentions_nested_location(resp
     post = next(e for e in r.evidence if e.url.endswith("/DDD/"))
     assert "Rina Levi" in post.text and "best_friend" in post.text
     assert r.extra["places"] == [{"place": "Haifa, Israel", "date": "2026-10-01", "url": "https://www.instagram.com/p/DDD/"}]
+
+
+async def test_evidence_meta_for_report(respx_mock, settings, client):
+    mock(respx_mock, load("ig_details.json"), load("ig_posts.json"))
+    r = await instagram.run(["https://www.instagram.com/me/"], settings, client)
+    prof = r.evidence[0].meta
+    assert prof["kind"] == "profile" and prof["name"] == "Dana Levi" and prof["bio"].startswith("PM") and prof["followers"] == 812
+    post = next(e for e in r.evidence if e.url.endswith("/AAA/")).meta
+    assert post["caption"] == "Sunset at the beach" and post["tagged"] == "mom_levi" and post["place"] == "Tel Aviv, Israel"

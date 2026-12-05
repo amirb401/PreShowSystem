@@ -44,3 +44,8 @@ def test_match_weak():
 def test_cap_99():
     score, _ = match("Dana Levi", ["dana.levi"], "dana.levi", "Dana Levi", "Israel", strong=True)
     assert score == 99
+
+
+def test_exact_name_beats_extra_words():
+    assert name_score("National Geographic", "National Geographic") > name_score("National Geographic", "National Geographic Africa")
+    assert name_score("Dana Levi", "Dana Levi Cohen") >= 0.75  # a third name still matches well

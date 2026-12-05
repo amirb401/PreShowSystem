@@ -31,6 +31,7 @@ async def run(urls: list[str], settings: Settings, client: httpx.AsyncClient, vi
             continue
         date = str(p.get("time") or p.get("timestamp") or "")[:10]
         evidence.append(Evidence(source="facebook", title=f"פוסט בפייסבוק {date}", url=url,
-                                 text=f"date: {date} | {str(p.get('text') or '')[:400]}", via=via, meta={"date": date}))
+                                 text=f"date: {date} | {str(p.get('text') or '')[:400]}", via=via,
+                                 meta={"date": date, "text": str(p.get("text") or "")[:400]}))
     return SourceResult(key="facebook", state="done", evidence=evidence, count=len(evidence),
                         note="" if evidence else NOT_PUBLIC)

@@ -201,3 +201,31 @@ async def test_confirmed_ig_and_fb_scraped_in_stage1(settings):
     assert calls["instagram"][0]["urls"] == ["https://www.instagram.com/dana.levi/"]
     assert calls["instagram"][0]["via"] == {"https://www.instagram.com/dana.levi/": "provided"}
     assert calls["facebook"][0]["urls"] == ["https://www.facebook.com/dana.levi"] and len(calls["facebook"]) == 1
+
+
+async def test_details_event_google_fields(settings):
+    srcs, _ = make_sources(google={"result": SourceResult("google", "done", [
+        ev("google", "https://a.com", via="phone", text="snippet A", title="Title A")], 1)})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    d = next(e for e in evs if e["type"] == "details" and e["source"] == "google")
+    assert d["items"] == [{"title": "Title A", "url": "https://a.com", "snippet": "snippet A", "via": "phone"}]
+
+
+async def test_details_instagram_structured(monkeypatch):
+    async def fake_img(url, client):
+        return "data:image/jpeg;base64,AA" if url else ""
+    monkeypatch.setattr(pipeline, "fetch_image", fake_img)
+    r = SourceResult("instagram", "done", [
+        ev("instagram", "https://www.instagram.com/me/", via="provided", meta={"kind": "profile", "name": "Dana", "bio": "PM",
+           "followers": 5, "private": False, "pic": "https://x.cdninstagram.com/p.jpg"}),
+        ev("instagram", "https://www.instagram.com/p/A/", via="provided", meta={"kind": "post", "date": "2026-01-01",
+           "place": "Haifa", "caption": "hi", "tagged": "mom"})], 2)
+    d = await pipeline.details_event(r, None)
+    assert d["items"][0] == {"kind": "profile", "url": "https://www.instagram.com/me/", "name": "Dana", "bio": "PM",
+                             "followers": 5, "private": False, "image": "data:image/jpeg;base64,AA"}
+    assert d["items"][1] == {"kind": "post", "url": "https://www.instagram.com/p/A/", "date": "2026-01-01",
+                             "place": "Haifa", "caption": "hi", "tagged": "mom"}
+
+
+async def test_details_none_for_other_sources():
+    assert await pipeline.details_event(SourceResult("breaches", "done"), None) is None

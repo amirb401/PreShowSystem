@@ -67,7 +67,9 @@ def name_score(entered: str, profile_name: str) -> float:
     ea, pb = _tokens(entered), _tokens(profile_name)
     if not ea or not pb:
         return 0.0
-    return sum(max(_tok_sim(a, b) for b in pb) for a in ea) / len(ea)
+    recall = sum(max(_tok_sim(a, b) for b in pb) for a in ea) / len(ea)      # entered words found in the profile
+    precision = sum(max(_tok_sim(b, a) for a in ea) for b in pb) / len(pb)   # profile words that are yours
+    return 0.75 * recall + 0.25 * precision  # extra words ("... Africa") lower the score a little
 
 
 def _norm_handle(s: str) -> str:

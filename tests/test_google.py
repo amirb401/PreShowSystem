@@ -25,3 +25,12 @@ async def test_google_one_query_fails(respx_mock, settings, client):
 async def test_google_skips_without_key(client):
     with pytest.raises(SkipSource):
         await google.run(ScanInput(name="Dana Levi"), Settings(), client)
+
+
+async def test_google_drops_sensitive_domains(respx_mock, settings, client):
+    rows = {"organic_results": [{"title": "a", "link": "https://tinder.com/@dana", "snippet": "x"},
+                                {"title": "b", "link": "https://www.okcupid.com/profile/dana", "snippet": "x"},
+                                {"title": "c", "link": "https://example.com/dana", "snippet": "x"}]}
+    respx_mock.get("https://serpapi.com/search.json").mock(return_value=httpx.Response(200, json=rows))
+    r = await google.run(ScanInput(name="Dana Levi"), settings, client)
+    assert [e.url for e in r.evidence] == ["https://example.com/dana"]

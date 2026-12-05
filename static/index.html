@@ -99,10 +99,40 @@
   .sources small, .list small, .muted { color: var(--muted); }
   .note { font-size: 13px; color: var(--muted); text-align: center; margin-top: 22px; }
 
+  /* candidates */
+  .cands { display: grid; gap: 12px; margin-top: 8px; }
+  .cand { display: grid; grid-template-columns: 64px 1fr auto; gap: 12px; align-items: start; background: #0f1426; border: 1px solid var(--line); border-radius: 14px; padding: 12px; cursor: pointer; }
+  .cand.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .cand img, .cand .noimg { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; background: var(--line); display: grid; place-items: center; font-size: 26px; }
+  .cand .nm { font-weight: 800; }
+  .cand .meta { font-size: 13px; color: var(--muted); word-break: break-word; }
+  .cand .why { font-size: 13px; margin: 4px 0 0; padding-inline-start: 16px; color: var(--muted); }
+  .cand .pct { font-weight: 900; font-size: 20px; text-align: center; line-height: 1.1; }
+  .cand .pct small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+  .cand input { width: 20px; height: 20px; accent-color: var(--accent); margin-top: 6px; }
+
+  /* progress */
+  .prog { margin: 16px 0 4px; }
+  .prog .row { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+  .bar { height: 10px; border-radius: 99px; background: var(--line); overflow: hidden; }
+  .bar div { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .5s; }
+
+  /* details */
+  .det { background: #0f1426; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 10px; }
+  .det summary { cursor: pointer; font-weight: 700; }
+  .det .item { border-top: 1px solid var(--line); padding: 8px 0; font-size: 14px; }
+  .det .item:first-of-type { border-top: 0; }
+  .det .item a { word-break: break-all; }
+  .det .sub2 { color: var(--muted); font-size: 13px; }
+  .det h4 { margin: 12px 0 4px; font-size: 14px; color: var(--accent2); }
+  .igprof { display: flex; gap: 12px; align-items: center; }
+  .igprof img { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; }
+
   @media print {
     body { background: #fff; color: #111; }
     .wrap { padding: 0; max-width: none; }
-    header .lead, .steps, .note, .noprint, #step1, #step2, .checklist { display: none !important; }
+    header .lead, .steps, .note, .noprint, #step1, #step2, #stepC, .checklist, .prog { display: none !important; }
+    .det details > * { display: block !important; }
     .card, .fact { background: #fff; border-color: #ccc; color: #111; box-shadow: none; }
     .fact { break-inside: avoid; }
     .fact details > p { display: block !important; }
@@ -121,7 +151,7 @@
     <p class="lead">אנחנו מחפשים אותך בגוגל, ברשתות, באתרים ובדליפות מידע כמו שזר היה עושה, ומראים לך בדיוק מה אפשר לדעת עליך, מאיפה, ואיך להעלים את זה.</p>
   </header>
 
-  <div class="steps"><div class="dot on" id="d1"></div><div class="dot" id="d2"></div><div class="dot" id="d3"></div></div>
+  <div class="steps"><div class="dot on" id="d1"></div><div class="dot" id="d2"></div><div class="dot" id="d3"></div><div class="dot" id="d4"></div></div>
 
   <!-- STEP 1: details -->
   <section class="card" id="step1">
@@ -145,6 +175,18 @@
     </div>
     <button class="primary" id="startBtn" disabled>המשך</button>
     <div class="err" id="err1"></div>
+  </section>
+
+  <!-- STEP: candidates -->
+  <section class="card hidden" id="stepC">
+    <h2>מי מאלה זה את/ה?</h2>
+    <p class="sub">מצאנו פרופילים שאולי שלך. סמנו את אלה ששלך (עד 2 באינסטגרם ו-1 בפייסבוק), ורק אותם נסרוק לעומק.</p>
+    <div class="status" id="candStatus"><div class="spin"></div><span>מחפשים פרופילים שאולי שלך… (עד חצי דקה)</span></div>
+    <div class="cands" id="cands"></div>
+    <p class="muted hidden" id="candNone">לא מצאנו פרופילים נוספים שנראים כמו שלך. אפשר להמשיך.</p>
+    <button class="primary" id="candNext">המשך</button>
+    <button class="ghost" id="candBack">חזרה לפרטים</button>
+    <div class="err" id="errC"></div>
   </section>
 
   <!-- STEP 2: screenshots -->
@@ -178,7 +220,7 @@
     </div>
     <div class="thumbs" id="thumbs"></div>
     <button class="primary" id="analyzeBtn">מה יודעים עליי? 🔮</button>
-    <button class="ghost" id="backBtn">חזרה לפרטים</button>
+    <button class="ghost" id="backBtn">חזרה</button>
     <div class="err" id="err2"></div>
   </section>
 
@@ -191,11 +233,21 @@
         <p id="who"></p>
       </div>
     </div>
+    <div class="prog" id="prog">
+      <div class="row"><span id="progText">מתחילים…</span><span><b id="progPct">0%</b> · <span id="timer">0:00</span></span></div>
+      <div class="bar"><div id="progBar"></div></div>
+    </div>
     <ul class="checklist" id="checklist"></ul>
     <div class="status" id="status"><div class="spin"></div><span id="statusText">מתחילים…</span></div>
     <div class="err" id="err3"></div>
 
     <div class="facts" id="facts"></div>
+
+    <div id="detWrap" class="hidden">
+      <div class="section-title">מה מצאנו, מקור אחרי מקור</div>
+      <p class="muted" style="margin:0">זה המידע הגולמי שכל אחד יכול למצוא עליך. לחצו על מקור כדי לפתוח.</p>
+      <div id="detList"></div>
+    </div>
 
     <div id="accWrap" class="hidden">
       <div class="section-title">איפה יש לך חשבונות</div>
@@ -242,7 +294,9 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { token: null, images: [], who: "" };
+  const state = { token: null, images: [], who: "", cands: [], confirmed: new Set() };
+  const STEPS = ["step1", "stepC", "step2", "step3"];
+  const CAPS = { instagram: 2, facebook: 1 };
   const MAX_IMAGES = 8, MAX_SIDE = 1568;
   const CAT = {
     family: ["👨‍👩‍👧", "משפחה"], work: ["💼", "עבודה"], education: ["🎓", "לימודים וצבא"], travel: ["✈️", "טיולים"],
@@ -257,9 +311,10 @@
   };
 
   function show(step) {
-    ["step1", "step2", "step3"].forEach((s, i) => {
+    const idx = STEPS.indexOf(step);
+    STEPS.forEach((s, i) => {
       $(s).classList.toggle("hidden", s !== step);
-      $("d" + (i + 1)).classList.toggle("on", i < Number(step.slice(-1)));
+      $("d" + (i + 1)).classList.toggle("on", i <= idx);
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -292,12 +347,71 @@
       if (!res.ok) { $("err1").textContent = await readError(res); return; }
       state.token = (await res.json()).token;
       state.who = [body.name, body.phone, body.email, body.usernames].filter(Boolean).join(" · ");
-      show("step2");
+      show("stepC");
+      loadCandidates();
     } catch { $("err1").textContent = "אין חיבור לשרת. ודאו שהוא רץ ונסו שוב."; }
     finally { validate1(); }
   }
   $("startBtn").addEventListener("click", start);
-  $("backBtn").addEventListener("click", () => show("step1"));
+  $("backBtn").addEventListener("click", () => show("stepC"));
+
+  // ---- Candidates: "which of these is you?"
+  async function loadCandidates() {
+    state.cands = []; state.confirmed = new Set();
+    $("cands").replaceChildren(); $("errC").textContent = "";
+    $("candNone").classList.add("hidden"); $("candStatus").classList.remove("hidden");
+    try {
+      const res = await post("/api/candidates", {}, state.token);
+      if (!res.ok) { $("errC").textContent = await readError(res); return; }
+      state.cands = (await res.json()).candidates || [];
+    } catch { $("errC").textContent = "החיפוש נכשל. אפשר להמשיך בלי."; }
+    finally {
+      $("candStatus").classList.add("hidden");
+      renderCands();
+    }
+  }
+  const countOn = (platform) => state.cands.filter((c) => c.platform === platform && state.confirmed.has(c.url)).length;
+  function renderCands() {
+    $("cands").replaceChildren();
+    $("candNone").classList.toggle("hidden", state.cands.length > 0);
+    for (const c of state.cands) {
+      const card = el("label", "cand" + (state.confirmed.has(c.url) ? " on" : ""));
+      const pic = typeof c.image === "string" && c.image.startsWith("data:image/") ? el("img") : el("div", "noimg", c.platform === "instagram" ? "📷" : "👤");
+      if (pic.tagName === "IMG") { pic.src = c.image; pic.alt = c.name || c.handle; }
+      const mid = el("div");
+      mid.append(el("div", "nm", c.name || c.handle));
+      const plat = c.platform === "instagram" ? "אינסטגרם" : "פייסבוק";
+      const meta = [plat, "@" + c.handle];
+      if (c.followers != null) meta.push(`${Number(c.followers).toLocaleString("he-IL")} עוקבים`);
+      if (c.private === true) meta.push("🔒 פרטי");
+      mid.append(el("div", "meta", meta.join(" · ")));
+      if (c.bio) mid.append(el("div", "meta", c.bio));
+      if (safeUrl(c.url)) { const a = link(c.url, "פתיחת הפרופיל ↗"); a.className = "meta"; a.onclick = (e) => e.stopPropagation(); mid.append(a); }
+      if ((c.reasons || []).length) { const ul = el("ul", "why"); c.reasons.forEach((r) => ul.append(el("li", null, r))); mid.append(ul); }
+      const right = el("div");
+      const pct = el("div", "pct", `${c.score}%`); pct.append(el("small", null, "התאמה"));
+      pct.style.color = c.score >= 70 ? "var(--ok)" : c.score >= 40 ? "var(--warn)" : "var(--muted)";
+      const cb = el("input"); cb.type = "checkbox"; cb.checked = state.confirmed.has(c.url);
+      cb.setAttribute("aria-label", "זה אני: " + (c.name || c.handle));
+      cb.onchange = () => {
+        if (cb.checked && countOn(c.platform) >= CAPS[c.platform]) {
+          cb.checked = false;
+          $("errC").textContent = c.platform === "instagram" ? "אפשר לסמן עד 2 חשבונות אינסטגרם" : "אפשר לסמן חשבון פייסבוק אחד";
+          return;
+        }
+        $("errC").textContent = "";
+        cb.checked ? state.confirmed.add(c.url) : state.confirmed.delete(c.url);
+        card.classList.toggle("on", cb.checked);
+        $("candNext").textContent = state.confirmed.size ? `המשך עם ${state.confirmed.size} שסימנתי` : "אף אחד מאלה לא אני, המשך";
+      };
+      right.append(pct, cb);
+      card.append(pic, mid, right);
+      $("cands").appendChild(card);
+    }
+    $("candNext").textContent = state.cands.length ? "אף אחד מאלה לא אני, המשך" : "המשך";
+  }
+  $("candNext").addEventListener("click", () => show("step2"));
+  $("candBack").addEventListener("click", () => show("step1"));
 
   // ---- Step 2: screenshots
   async function compress(file) {
@@ -338,12 +452,36 @@
   drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer.files); });
 
   // ---- Step 3: streamed report
-  let sources, checkRows;
+  let sources, checkRows, prog;
+  // ---- progress: sources share 0-80%, AI findings 80-99%, done = 100%. Never goes backwards.
+  function setProgress(pct, text) {
+    prog.pct = Math.max(prog.pct, Math.min(100, Math.round(pct)));
+    $("progPct").textContent = prog.pct + "%";
+    $("progBar").style.width = prog.pct + "%";
+    if (text) $("progText").textContent = text;
+  }
+  function sourcesProgress() {
+    const rows = Object.values(prog.states);
+    const finished = rows.filter((s) => s !== "running").length;
+    const running = Object.keys(prog.states).filter((k) => prog.states[k] === "running").map((k) => SOURCES[k] || k);
+    setProgress(rows.length ? (80 * finished) / rows.length : 0, running.length ? `מחפשים: ${running.join(", ")}…` : "מסכמים…");
+  }
+  function startTimer() {
+    clearInterval(prog && prog.timer);
+    const t0 = Date.now();
+    const tick = () => { const s = Math.floor((Date.now() - t0) / 1000); $("timer").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+    tick();
+    return setInterval(tick, 1000);
+  }
   function resetReport() {
     sources = new Map(); checkRows = {};
-    ["facts", "tips", "sources", "checklist", "accList", "brList", "plList"].forEach((id) => $(id).replaceChildren());
+    if (prog) clearInterval(prog.timer);
+    prog = { pct: 0, states: {}, facts: 0, timer: null };
+    $("progPct").textContent = "0%"; $("progBar").style.width = "0%"; $("progText").textContent = "מתחילים…";
+    prog.timer = startTimer();
+    ["facts", "tips", "sources", "checklist", "accList", "brList", "plList", "detList"].forEach((id) => $(id).replaceChildren());
     $("err3").textContent = "";
-    ["tipsWrap", "srcWrap", "extra", "accWrap", "brWrap", "plWrap", "accSensitive", "brNone"].forEach((id) => $(id).classList.add("hidden"));
+    ["tipsWrap", "srcWrap", "extra", "accWrap", "brWrap", "plWrap", "accSensitive", "brNone", "detWrap"].forEach((id) => $(id).classList.add("hidden"));
     $("hibpTip").classList.remove("hidden");
     $("score").textContent = "?"; $("ring").style.setProperty("--p", 0);
     $("headline").textContent = "אנחנו מתחילים לקרוא אותך…";
@@ -363,6 +501,64 @@
     else if (o.state === "skipped") st.textContent = `— ${o.note || "דילגנו"}`;
     else if (o.state === "failed") st.textContent = o.note === "timeout" ? "⚠️ לקח יותר מדי זמן" : "⚠️ נכשל";
     if (o.key === "breaches" && o.state === "done") $("hibpTip").classList.add("hidden");
+    prog.states[o.key] = o.state;
+    sourcesProgress();
+  }
+
+  // ---- "what we found, source by source"
+  const VIA = { phone: "נמצא לפי מספר הטלפון", email: "נמצא לפי המייל", username: "נמצא לפי שם המשתמש", name: "נמצא לפי השם בלבד (ייתכן שזה מישהו אחר)" };
+  const DET_TITLE = { google: "🔎 גוגל", instagram: "📷 אינסטגרם", facebook: "👤 פייסבוק" };
+  function itemLink(url, text) { return safeUrl(url) ? link(url, text || url) : el("span", null, text || ""); }
+  function renderDetails(o) {
+    const items = o.items || [];
+    if (!items.length) return;
+    let box = document.getElementById("det-" + o.source);
+    if (!box) {
+      box = el("details", "det"); box.id = "det-" + o.source;
+      box.append(el("summary"));
+      $("detList").appendChild(box);
+    }
+    while (box.childNodes.length > 1) box.lastChild.remove();
+    box.firstChild.textContent = `${DET_TITLE[o.source] || o.source} · ${items.length} פריטים`;
+    if (o.source === "google") {
+      for (const via of ["phone", "email", "username", "name"]) {
+        const group = items.filter((i) => i.via === via);
+        if (!group.length) continue;
+        box.append(el("h4", null, `${VIA[via]} (${group.length})`));
+        for (const i of group) {
+          const d = el("div", "item"); d.append(itemLink(i.url, i.title || i.url));
+          if (i.snippet) d.append(el("div", "sub2", i.snippet));
+          box.append(d);
+        }
+      }
+    } else if (o.source === "instagram") {
+      for (const i of items.filter((x) => x.kind === "profile")) {
+        const d = el("div", "item igprof");
+        if (typeof i.image === "string" && i.image.startsWith("data:image/")) { const im = el("img"); im.src = i.image; im.alt = i.name || ""; d.append(im); }
+        const t = el("div"); t.append(itemLink(i.url, i.name || i.url));
+        const meta = [];
+        if (i.followers != null) meta.push(`${Number(i.followers).toLocaleString("he-IL")} עוקבים`);
+        meta.push(i.private ? "🔒 חשבון פרטי" : "🌐 חשבון ציבורי");
+        t.append(el("div", "sub2", meta.join(" · ")));
+        if (i.bio) t.append(el("div", "sub2", "ביו: " + i.bio));
+        d.append(t); box.append(d);
+      }
+      const posts = items.filter((x) => x.kind === "post");
+      if (posts.length) box.append(el("h4", null, `פוסטים ציבוריים (${posts.length})`));
+      for (const p of posts) {
+        const d = el("div", "item"); d.append(itemLink(p.url, [p.date, p.place && "📍 " + p.place].filter(Boolean).join(" · ") || "פוסט"));
+        if (p.caption) d.append(el("div", "sub2", p.caption));
+        if (p.tagged) d.append(el("div", "sub2", "מתויגים: " + p.tagged));
+        box.append(d);
+      }
+    } else {
+      for (const p of items) {
+        const d = el("div", "item"); d.append(itemLink(p.url, p.date || "פוסט"));
+        if (p.text) d.append(el("div", "sub2", p.text));
+        box.append(d);
+      }
+    }
+    $("detWrap").classList.remove("hidden");
   }
   function renderAccounts(o) {
     $("accList").replaceChildren();
@@ -433,11 +629,13 @@
   }
   function handle(o) {
     if (o.type === "source") setSource(o);
-    else if (o.type === "status") $("statusText").textContent = o.text;
+    else if (o.type === "status") { $("statusText").textContent = o.text; setProgress(80, "כותבים את הדוח…"); }
+    else if (o.type === "details") renderDetails(o);
     else if (o.type === "accounts") renderAccounts(o);
     else if (o.type === "breaches") renderBreaches(o);
     else if (o.type === "places") renderPlaces(o);
-    else if (o.type === "fact") { $("statusText").textContent = "עוד רגע… ממשיכים לחשוף"; addFact(o); }
+    else if (o.type === "fact") { $("statusText").textContent = "עוד רגע… ממשיכים לחשוף"; addFact(o); prog.facts++; setProgress(80 + Math.min(19, prog.facts * 2), "כותבים את הדוח…"); }
+    else if (o.type === "done") setProgress(100, "הבדיקה הסתיימה");
     else if (o.type === "tip") { $("tips").appendChild(el("li", null, o.text)); $("tipsWrap").classList.remove("hidden"); }
     else if (o.type === "summary") setSummary(o);
     else if (o.type === "error") $("err3").textContent = o.text;
@@ -446,7 +644,7 @@
   $("analyzeBtn").addEventListener("click", async () => {
     show("step3"); resetReport();
     try {
-      const res = await post("/api/analyze", { images: state.images.map(({ media_type, data }) => ({ media_type, data })) }, state.token);
+      const res = await post("/api/analyze", { images: state.images.map(({ media_type, data }) => ({ media_type, data })), confirmed: [...state.confirmed] }, state.token);
       if (!res.ok) {
         $("err3").textContent = await readError(res);
         if (res.status === 401) setTimeout(() => show("step1"), 2500);
@@ -467,13 +665,15 @@
     } catch { $("err3").textContent = "החיבור נקטע. נסו שוב."; }
     finally {
       $("status").classList.add("hidden");
+      clearInterval(prog.timer);
+      if (prog.pct < 100) setProgress(100, $("err3").textContent ? "הבדיקה הסתיימה עם שגיאה" : "הבדיקה הסתיימה");
       renderSources();
       $("extra").classList.remove("hidden");
     }
   });
 
   $("pdfBtn").addEventListener("click", () => window.print());
-  $("againBtn").addEventListener("click", () => { state.images = []; renderThumbs(); show("step1"); });
+  $("againBtn").addEventListener("click", () => { state.images = []; state.confirmed = new Set(); renderThumbs(); show("step1"); });
 })();
 </script>
 </body>

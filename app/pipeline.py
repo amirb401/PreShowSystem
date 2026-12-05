@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from .analyze import stream_findings
+from .candidates import fetch_image
 from .config import Settings
 from .evidence import EvidenceStore, profile_handle, social_candidates
 from .inputs import ScanInput
@@ -56,6 +57,27 @@ NOTHING_FOUND = "לא מצאנו עליך כמעט כלום. העלו צילומ
 def _handle(url: str) -> str:
     segs = [s for s in urlsplit(url).path.split("/") if s]
     return segs[0].lower() if segs else ""
+
+
+async def details_event(r: SourceResult, client) -> dict | None:
+    """Structured items for the 'what we found, source by source' report section."""
+    if r.state != "done" or r.key not in ("google", "instagram", "facebook"):
+        return None
+    items = []
+    for e in r.evidence:
+        m = e.meta
+        if r.key == "google":
+            items.append({"title": e.title, "url": e.url, "snippet": e.text, "via": e.via})
+        elif r.key == "facebook":
+            items.append({"url": e.url, "date": m.get("date", ""), "text": m.get("text", "")})
+        elif m.get("kind") == "profile":
+            items.append({"kind": "profile", "url": e.url, "name": m.get("name", ""), "bio": m.get("bio", ""),
+                          "followers": m.get("followers"), "private": m.get("private"),
+                          "image": await fetch_image(m.get("pic", ""), client) if m.get("pic") else ""})
+        elif m.get("kind") == "post":
+            items.append({"kind": "post", "url": e.url, "date": m.get("date", ""), "place": m.get("place", ""),
+                          "caption": m.get("caption", ""), "tagged": m.get("tagged", "")})
+    return {"type": "details", "source": r.key, "items": items}
 
 
 async def _run_one(key: str, fn: Source, ctx: dict) -> SourceResult:
@@ -120,8 +142,11 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
                                                    return_when=asyncio.FIRST_COMPLETED)
                 for t in done:
                     tasks.pop(t, None)
-                    for e in result_events(t.result()):
+                    r = t.result()
+                    for e in result_events(r):
                         yield e
+                    if (d := await details_event(r, client)) is not None:
+                        yield d
                 if not done and pending:
                     for t in pending:
                         t.cancel()

@@ -1,6 +1,7 @@
 """Google search through SerpAPI (as in the prototype)."""
 import asyncio
 import logging
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -8,6 +9,7 @@ from ..config import Settings
 from ..evidence import Evidence
 from ..inputs import ScanInput
 from ..phone import local_formats
+from ..sensitive import is_sensitive
 from .base import SkipSource, SourceResult
 
 log = logging.getLogger(__name__)
@@ -53,6 +55,8 @@ async def run(inp: ScanInput, settings: Settings, client: httpx.AsyncClient) -> 
         for r in rows:
             link = str(r.get("link") or "")
             if not link.startswith(("http://", "https://")):
+                continue
+            if is_sensitive(urlsplit(link).hostname or ""):  # never surface dating/adult/health sites
                 continue
             evidence.append(Evidence(source="google", title=str(r.get("title") or "")[:200], url=link,
                                      text=str(r.get("snippet") or "")[:400], via=via))

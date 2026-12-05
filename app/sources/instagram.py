@@ -57,7 +57,9 @@ async def run(urls: list[str], settings: Settings, client: httpx.AsyncClient, vi
                 f" | following: {d.get('followsCount')} | private: {bool(d.get('private'))} | link: {d.get('externalUrl') or ''}")
         evidence.append(Evidence(source="instagram", title=f"פרופיל אינסטגרם @{u}",
                                  url=str(d.get("url") or f"https://www.instagram.com/{u}/"), text=text[:600],
-                                 via=via_for(u), meta={"kind": "profile", "private": bool(d.get("private"))}))
+                                 via=via_for(u), meta={"kind": "profile", "private": bool(d.get("private")),
+                                       "name": str(d.get("fullName") or "")[:80], "bio": str(d.get("biography") or "")[:300],
+                                       "followers": d.get("followersCount"), "pic": str(d.get("profilePicUrl") or "")}))
     for p in posts:
         url = str(p.get("url") or "")
         if not url.startswith("https://"):
@@ -72,7 +74,8 @@ async def run(urls: list[str], settings: Settings, client: httpx.AsyncClient, vi
         text = (f"date: {date} | place: {loc} | tagged: {tagged} | mentions: {mentions}"
                 f" | caption: {str(p.get('caption') or '')[:300]}")
         evidence.append(Evidence(source="instagram", title=f"פוסט באינסטגרם {date}", url=url, text=text,
-                                 via=via_for(str(p.get("ownerUsername") or "")), meta={"kind": "post", "date": date, "place": loc}))
+                                 via=via_for(str(p.get("ownerUsername") or "")), meta={"kind": "post", "date": date, "place": loc,
+                                       "caption": str(p.get("caption") or "")[:300], "tagged": tagged}))
         if loc:
             places.append({"place": loc, "date": date, "url": url})
     note = ("חשבון פרטי: " + ", ".join("@" + u for u in private)) if private else ""
