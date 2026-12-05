@@ -1,0 +1,4 @@
+[
+ {"Name": "Adobe", "Title": "Adobe", "Domain": "adobe.com", "BreachDate": "2013-10-04", "DataClasses": ["Email addresses", "Passwords"], "IsSensitive": false},
+ {"Name": "AshleyMadison", "Title": "Ashley Madison", "Domain": "ashleymadison.com", "BreachDate": "2015-07-19", "DataClasses": ["Email addresses"], "IsSensitive": true}
+]
