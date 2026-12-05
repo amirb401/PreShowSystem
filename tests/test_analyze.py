@@ -1,0 +1,47 @@
+import pytest
+from app.analyze import clean_line, stream_findings
+from app.evidence import EvidenceStore
+from app.inputs import ScanInput
+from app.prompt import build_user_content, SYSTEM_PROMPT
+from tests.helpers import ev
+
+def test_fact_gets_real_url():
+    store = EvidenceStore(); store.add([ev("instagram","https://www.instagram.com/p/abc/", via="provided")])
+    f = clean_line('{"type":"fact","category":"travel","text":"היית בתאילנד","source":"I1 – פוסט","e":"I1","risk":"high","confidence":"high","fix":"x"}', store)
+    assert f["url"] == "https://www.instagram.com/p/abc/" and f["category"] == "travel" and f["source"] == "פוסט"
+def test_unknown_evidence_id_gives_no_url():
+    assert clean_line('{"type":"fact","text":"t","e":"G9"}', EvidenceStore())["url"] == ""
+def test_ai_url_ignored():
+    assert clean_line('{"type":"fact","text":"t","e":"","url":"https://evil"}', EvidenceStore())["url"] == ""
+def test_malformed_line_ignored(): assert clean_line('{"type":"fact", oops', EvidenceStore()) is None
+def test_non_json_ignored(): assert clean_line('Here is your report:', EvidenceStore()) is None
+def test_empty_fact_dropped(): assert clean_line('{"type":"fact","text":"  "}', EvidenceStore()) is None
+def test_bad_category_becomes_other(): assert clean_line('{"type":"fact","text":"t","category":"zzz"}', EvidenceStore())["category"] == "other"
+def test_new_categories(): assert clean_line('{"type":"fact","text":"t","category":"breaches"}', EvidenceStore())["category"] == "breaches"
+def test_summary_clamped(): assert clean_line('{"type":"summary","score":42}', EvidenceStore())["score"] == 10
+def test_tip(): assert clean_line('{"type":"tip","text":"do x"}', EvidenceStore()) == {"type": "tip", "text": "do x"}
+
+def test_content_truncated():
+    store = EvidenceStore(); store.add([ev("instagram", f"https://i/{i}", text="x"*2000) for i in range(100)])
+    blocks = build_user_content(store, [], ScanInput())
+    assert sum(len(b.get("text","")) for b in blocks) <= 62000
+
+def test_content_has_ids_images_and_inputs():
+    store = EvidenceStore(); store.add([ev("google", "https://a.com", via="phone", text="snip")])
+    blocks = build_user_content(store, [{"media_type":"image/png","data":"AAA"}], ScanInput(name="Dana", phone="+972501234567"))
+    assert blocks[0]["type"] == "text" and "S1" in blocks[0]["text"] and blocks[1]["type"] == "image"
+    allt = " ".join(b.get("text","") for b in blocks)
+    assert "[G1]" in allt and "https://a.com" in allt and "Dana" in allt and "050-1234567" in allt
+
+def test_prompt_mentions_rules():
+    for s in ('"e"', "accounts", "breaches", "I", "רגיש"):
+        assert s in SYSTEM_PROMPT
+
+async def test_stream_findings_parses_chunks(monkeypatch, settings):
+    store = EvidenceStore(); store.add([ev("google", "https://a.com", via="phone")])
+    chunks = ['{"type":"fact","text":"a","e":"G1"}\n{"type":"ti', 'p","text":"b"}\n', '{"type":"summary","score":5,"headline":"h"}']
+    async def fake_text(*a, **k):
+        for c in chunks: yield c
+    monkeypatch.setattr("app.analyze._text_stream", fake_text)
+    out = [o async for o in stream_findings(store, [], ScanInput(name="Dana"), settings)]
+    assert [o["type"] for o in out] == ["fact", "tip", "summary"] and out[0]["url"] == "https://a.com"
