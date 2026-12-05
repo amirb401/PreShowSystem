@@ -9,7 +9,7 @@ from app.config import Settings
 
 @pytest.fixture
 def client(monkeypatch):
-    s = Settings(token_secret="s" * 32, test_mode_code="pw", anthropic_api_key="k")
+    s = Settings(token_secret="s" * 32, test_mode_code="pw", access_codes={"pw": "owner"}, anthropic_api_key="k", allow_server_keys=True)
     monkeypatch.setattr(main, "get_settings", lambda: s)
     seen = {}
 

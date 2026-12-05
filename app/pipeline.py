@@ -225,7 +225,7 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             if not store.all() and not images:
                 yield {"type": "summary", "score": 1, "headline": NOTHING_FOUND}
             elif not settings.ai_key:
-                yield {"type": "error", "text": f"לא הוגדר {settings.ai_key_name} בקובץ .env, אז אין ניתוח AI. הרשימות למטה עדיין נכונות."}
+                yield {"type": "error", "text": f"חסר מפתח AI ({settings.ai_key_name}). הוסיפו אותו ב'⚙️ המפתחות שלי' בעמוד הראשון. הרשימות למטה עדיין נכונות."}
             else:
                 yield {"type": "status", "text": "מנתחים את כל מה שמצאנו…"}
                 photos = await portrait_photos(store, client)

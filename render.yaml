@@ -1,0 +1,22 @@
+# Render blueprint: one free web service. Everyone brings their own API keys in the site's "⚙️ My keys" panel.
+services:
+  - type: web
+    name: exposure-scanner
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.6
+      - key: TOKEN_SECRET
+        generateValue: true
+      - key: ACCESS_CODES        # set in the Render dashboard, e.g. "amir:xxxx,dana:yyyy"
+        sync: false
+      - key: ALLOW_SERVER_KEYS   # never true on the shared site
+        value: "false"
+      - key: AI_PROVIDER
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash

@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 import httpx
 
 from .candidates import discover
-from .config import get_settings
+from .config import get_settings, request_settings
 from .inputs import ScanInput, parse_scan_input
 from .phone import mask_phone
 from .pipeline import run_scan
@@ -78,16 +78,18 @@ async def index():
 @app.post("/api/start")
 async def start(request: Request):
     s = get_settings()
-    if not s.test_mode_code or len(s.token_secret) < 32:
-        return err("השרת לא הוגדר: חסרים TEST_MODE_CODE או TOKEN_SECRET בקובץ .env", 500)
+    if not s.access_codes or len(s.token_secret) < 32:
+        return err("השרת לא הוגדר: חסרים ACCESS_CODES (או TEST_MODE_CODE) או TOKEN_SECRET", 500)
     body = await read_json(request)
-    if not hmac.compare_digest(str(body.get("test_code") or "").strip().encode(), s.test_mode_code.encode()):
-        return err("סיסמת הבדיקה שגויה", 401)
+    given = str(body.get("test_code") or "").strip().encode()
+    who = next((name for code, name in s.access_codes.items() if hmac.compare_digest(given, code.encode())), None)
+    if who is None:
+        return err("קוד הגישה שגוי", 401)
     try:
         inp = parse_scan_input(body)
     except ValueError as e:
         return err(str(e), 400)
-    log.info("consent %s %s", datetime.now(timezone.utc).isoformat(timespec="seconds"), mask_phone(inp.phone))
+    log.info("consent %s by=%s %s", datetime.now(timezone.utc).isoformat(timespec="seconds"), who, mask_phone(inp.phone))
     return {"ok": True, "token": sign_token({"inp": asdict(inp)}, s.token_secret)}
 
 
@@ -99,21 +101,23 @@ def session_input(request: Request, s) -> ScanInput | None:
 
 @app.post("/api/candidates")
 async def candidates_route(request: Request):
-    s = get_settings()
-    inp = session_input(request, s)
+    base = get_settings()
+    inp = session_input(request, base)
     if not inp:
         return err("פג תוקף הבדיקה. התחילו מחדש.", 401)
+    s = request_settings(base, (await read_json(request)).get("keys"))
     async with httpx.AsyncClient() as client:
         return {"candidates": await discover(inp, s, client)}
 
 
 @app.post("/api/analyze")
 async def analyze(request: Request):
-    s = get_settings()
-    inp = session_input(request, s)
+    base = get_settings()
+    inp = session_input(request, base)
     if not inp:
         return err("פג תוקף הבדיקה. התחילו מחדש.", 401)
     body = await read_json(request)
+    s = request_settings(base, body.get("keys"))  # the person's own keys; never stored or logged
     images = body.get("images") or []
     confirmed = body.get("confirmed") if isinstance(body.get("confirmed"), list) else []
     if not isinstance(images, list) or len(images) > MAX_IMAGES:

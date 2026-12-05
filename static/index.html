@@ -39,6 +39,10 @@
   input:focus { border-color: var(--accent); }
   .testbox { margin-top: 18px; padding: 12px 14px; border: 1px dashed #fbbf2466; border-radius: 12px; background: #fbbf240d; }
   .testbox label.f { margin-top: 0; }
+  .keys { margin-top: 12px; background: #0f1426; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .keys summary { cursor: pointer; font-weight: 700; }
+  .keys summary small { font-weight: 400; color: var(--muted); }
+  .keys select { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: #0f1426; color: var(--text); font: inherit; }
   .consent { display: flex; gap: 10px; align-items: flex-start; margin: 18px 0 4px; font-size: 14px; color: var(--muted); cursor: pointer; }
   .consent input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--accent); flex-shrink: 0; }
   button.primary { width: 100%; margin-top: 20px; padding: 14px; border: 0; border-radius: 12px; font: inherit; font-weight: 700; font-size: 17px; color: white; cursor: pointer; background: linear-gradient(90deg, var(--accent), #5b8cff); }
@@ -167,9 +171,26 @@
       <span>אני מאשר/ת שהשם, הטלפון, המייל ושמות המשתמש שהזנתי, והפרופילים שאסמן, הם שלי, ושאני מבקש/ת לבדוק מידע ציבורי עליי בלבד. ידוע לי שהמידע נשלח לשירותי חיפוש ולניתוח AI ואינו נשמר באתר.</span>
     </label>
     <div class="testbox">
-      <label class="f" for="testCode">🧪 סיסמת בדיקה</label>
-      <input type="password" id="testCode" autocomplete="off" placeholder="הסיסמה מקובץ ה-.env" dir="ltr" />
+      <label class="f" for="testCode">🔑 קוד גישה אישי</label>
+      <input type="password" id="testCode" autocomplete="off" placeholder="הקוד שקיבלת" dir="ltr" />
     </div>
+    <details class="keys" id="keysBox">
+      <summary>⚙️ המפתחות שלי <small id="keysStatus"></small></summary>
+      <p class="muted">המפתחות נשמרים רק בדפדפן הזה ונשלחים עם כל בדיקה. השרת לא שומר אותם.</p>
+      <label class="f" for="kProvider">ספק AI</label>
+      <select id="kProvider"><option value="gemini">Gemini</option><option value="anthropic">Claude</option></select>
+      <label class="f" for="kGemini">Gemini API key</label>
+      <input type="password" id="kGemini" autocomplete="off" dir="ltr" placeholder="aistudio.google.com" />
+      <label class="f" for="kAnthropic">Claude API key</label>
+      <input type="password" id="kAnthropic" autocomplete="off" dir="ltr" placeholder="console.anthropic.com" />
+      <label class="f" for="kSerp">SerpAPI key <small>(חיפוש בגוגל)</small></label>
+      <input type="password" id="kSerp" autocomplete="off" dir="ltr" placeholder="serpapi.com" />
+      <label class="f" for="kApify">Apify token <small>(אינסטגרם ופייסבוק)</small></label>
+      <input type="password" id="kApify" autocomplete="off" dir="ltr" placeholder="apify_api_..." />
+      <label class="f" for="kHibp">Have I Been Pwned key <small>(לא חובה)</small></label>
+      <input type="password" id="kHibp" autocomplete="off" dir="ltr" />
+      <button class="ghost" id="keysClear" type="button">מחיקת המפתחות מהדפדפן</button>
+    </details>
     <button class="primary" id="startBtn" disabled>המשך</button>
     <div class="err" id="err1"></div>
   </section>
@@ -304,6 +325,40 @@
   const link = (url, text) => { const a = el("a", null, text || url); a.href = url; a.target = "_blank"; a.rel = "noopener nofollow"; return a; };
   const safeUrl = (u) => typeof u === "string" && /^https?:\/\//.test(u);
 
+  // ---- My keys: stored only in this browser, sent with each request
+  const KEY_FIELDS = { kProvider: "ai_provider", kGemini: "gemini_api_key", kAnthropic: "anthropic_api_key",
+                       kSerp: "serpapi_api_key", kApify: "apify_token", kHibp: "hibp_api_key" };
+  const STORE_KEY = "exposure-scanner-keys";
+  function loadKeys() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(STORE_KEY) || "{}") || {}; } catch {}
+    for (const [id, k] of Object.entries(KEY_FIELDS)) if (typeof saved[k] === "string") $(id).value = saved[k];
+    keysStatus();
+  }
+  function myKeys() {
+    const k = {};
+    for (const [id, name] of Object.entries(KEY_FIELDS)) k[name] = $(id).value.trim();
+    return k;
+  }
+  function saveKeys() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(myKeys())); } catch {}
+    keysStatus();
+  }
+  function keysStatus() {
+    const k = myKeys();
+    const ai = k.ai_provider === "anthropic" ? k.anthropic_api_key : k.gemini_api_key;
+    const n = [ai, k.serpapi_api_key, k.apify_token, k.hibp_api_key].filter(Boolean).length;
+    $("keysStatus").textContent = n ? `(${n} מוגדרים${ai ? "" : ", חסר מפתח AI"})` : "(לא הוגדרו)";
+  }
+  Object.keys(KEY_FIELDS).forEach((id) => $(id).addEventListener("input", saveKeys));
+  $("kProvider").addEventListener("change", saveKeys);
+  $("keysClear").addEventListener("click", () => {
+    try { localStorage.removeItem(STORE_KEY); } catch {}
+    Object.keys(KEY_FIELDS).forEach((id) => { if (id !== "kProvider") $(id).value = ""; });
+    keysStatus();
+  });
+  loadKeys();
+
   // ---- Step 1
   const fields = ["name", "phone", "email", "usernames"];
   const anyField = () => fields.some((id) => $(id).value.trim().length >= 2);
@@ -334,7 +389,7 @@
     $("cands").replaceChildren(); $("errC").textContent = "";
     $("candNone").classList.add("hidden"); $("candStatus").classList.remove("hidden");
     try {
-      const res = await post("/api/candidates", {}, state.token);
+      const res = await post("/api/candidates", { keys: myKeys() }, state.token);
       if (!res.ok) { $("errC").textContent = await readError(res); return; }
       state.cands = (await res.json()).candidates || [];
       state.cands.filter((c) => c.entered).forEach((c) => state.confirmed.add(c.url));
@@ -604,7 +659,7 @@
   async function runScan() {
     show("step3"); resetReport();
     try {
-      const res = await post("/api/analyze", { images: [], confirmed: [...state.confirmed] }, state.token);
+      const res = await post("/api/analyze", { images: [], confirmed: [...state.confirmed], keys: myKeys() }, state.token);
       if (!res.ok) {
         $("err3").textContent = await readError(res);
         if (res.status === 401) setTimeout(() => show("step1"), 2500);
