@@ -87,7 +87,12 @@ async def _gemini_text_stream(settings: Settings, content: list[dict]) -> AsyncI
     stream = await client.aio.models.generate_content_stream(
         model=settings.gemini_model,
         contents=[gtypes.Content(role="user", parts=to_gemini_parts(content))],
-        config=gtypes.GenerateContentConfig(system_instruction=SYSTEM_PROMPT, max_output_tokens=8000),
+        config=gtypes.GenerateContentConfig(
+            system_instruction=SYSTEM_PROMPT, max_output_tokens=8000,
+            # Low thinking: measured 3-5 s vs 50-90 s at the default on the same evidence.
+            thinking_config=gtypes.ThinkingConfig(thinking_level="low"),
+            automatic_function_calling=gtypes.AutomaticFunctionCallingConfig(disable=True),
+        ),
     )
     async for chunk in stream:
         if chunk.text:

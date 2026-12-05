@@ -15,7 +15,7 @@ def test_settings_read_provider(monkeypatch):
     config.get_settings.cache_clear()
     s = config.get_settings()
     config.get_settings.cache_clear()
-    assert s.ai_provider == "gemini" and s.gemini_api_key == "g" and s.gemini_model == "gemini-3.8-flash"
+    assert s.ai_provider == "gemini" and s.gemini_api_key == "g" and s.gemini_model == "gemini-3.5-flash"
 
 
 def test_default_provider_is_anthropic():
@@ -58,3 +58,27 @@ async def test_gemini_key_is_enough():
     srcs, _ = make_sources()
     evs = await collect(pipeline.run_scan(INP, [], Settings(ai_provider="gemini", gemini_api_key="g"), sources=srcs, analyzer=fake_analyzer))
     assert any(e["type"] == "fact" for e in evs)
+
+
+async def test_gemini_call_config(monkeypatch):
+    captured = {}
+
+    class FakeModels:
+        async def generate_content_stream(self, model, contents, config):
+            captured.update(model=model, config=config)
+
+            async def gen():
+                class C: text = '{"type":"tip","text":"x"}\n'
+                yield C()
+            return gen()
+
+    class FakeClient:
+        def __init__(self, api_key):
+            self.aio = type("A", (), {"models": FakeModels()})()
+    monkeypatch.setattr(analyze.genai, "Client", FakeClient)
+    s = Settings(ai_provider="gemini", gemini_api_key="g")
+    out = [t async for t in analyze._gemini_text_stream(s, [{"type": "text", "text": "hi"}])]
+    cfg = captured["config"]
+    assert captured["model"] == "gemini-3.5-flash" and out
+    assert cfg.thinking_config.thinking_level.lower() == "low"
+    assert cfg.automatic_function_calling.disable is True

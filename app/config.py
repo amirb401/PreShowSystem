@@ -16,7 +16,7 @@ class Settings:
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-5-5"
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.8-flash"
+    gemini_model: str = "gemini-3.5-flash"
     serpapi_api_key: str = ""
     apify_token: str = ""
     hibp_api_key: str = ""
@@ -42,7 +42,7 @@ def get_settings() -> Settings:
         anthropic_api_key=e("ANTHROPIC_API_KEY"),
         anthropic_model=e("ANTHROPIC_MODEL") or "claude-sonnet-5-5",
         gemini_api_key=e("GEMINI_API_KEY"),
-        gemini_model=e("GEMINI_MODEL") or "gemini-3.8-flash",
+        gemini_model=e("GEMINI_MODEL") or "gemini-3.5-flash",
         serpapi_api_key=e("SERPAPI_API_KEY"),
         apify_token=e("APIFY_TOKEN"),
         hibp_api_key=e("HIBP_API_KEY"),
