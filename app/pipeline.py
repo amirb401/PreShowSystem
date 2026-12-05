@@ -80,6 +80,30 @@ async def details_event(r: SourceResult, client) -> dict | None:
     return {"type": "details", "source": r.key, "items": items}
 
 
+PORTRAIT_PHOTOS = 6
+PORTRAIT_MAX_BYTES = 1_500_000
+
+
+async def portrait_photos(store: EvidenceStore, client) -> list[dict]:
+    """Profile pictures + post photos, only from Instagram accounts the user said are theirs."""
+    urls: list[tuple[str, str]] = []
+    own = [e for e in store.all() if e.source == "instagram" and e.via == "provided"]
+    for e in own:
+        if e.meta.get("kind") == "profile" and e.meta.get("pic"):
+            urls.append((e.meta["pic"], "תמונת הפרופיל שלך באינסטגרם"))
+    for e in own:
+        if e.meta.get("kind") == "post" and e.meta.get("image"):
+            urls.append((e.meta["image"], f"תמונה מפוסט שלך באינסטגרם ({e.meta.get('date', '')})"))
+    urls = urls[:PORTRAIT_PHOTOS]
+    data = await asyncio.gather(*(fetch_image(u, client, max_bytes=PORTRAIT_MAX_BYTES) for u, _ in urls))
+    photos = []
+    for (_, label), d in zip(urls, data):
+        if d.startswith("data:image/") and ";base64," in d:
+            media_type, b64 = d[5:].split(";base64,", 1)
+            photos.append({"media_type": media_type, "data": b64, "label": label})
+    return photos
+
+
 async def _run_one(key: str, fn: Source, ctx: dict) -> SourceResult:
     try:
         return await asyncio.wait_for(fn(ctx), TIMEOUTS[key])
@@ -194,7 +218,8 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
                 yield {"type": "error", "text": f"לא הוגדר {settings.ai_key_name} בקובץ .env, אז אין ניתוח AI. הרשימות למטה עדיין נכונות."}
             else:
                 yield {"type": "status", "text": "מנתחים את כל מה שמצאנו…"}
-                agen = analyzer(store, images, inp, settings)
+                photos = await portrait_photos(store, client)
+                agen = analyzer(store, images, inp, settings, photos=photos)
                 try:
                     while True:
                         left = total_deadline - loop.time()

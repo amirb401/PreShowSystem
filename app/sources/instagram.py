@@ -75,7 +75,8 @@ async def run(urls: list[str], settings: Settings, client: httpx.AsyncClient, vi
                 f" | caption: {str(p.get('caption') or '')[:300]}")
         evidence.append(Evidence(source="instagram", title=f"פוסט באינסטגרם {date}", url=url, text=text,
                                  via=via_for(str(p.get("ownerUsername") or "")), meta={"kind": "post", "date": date, "place": loc,
-                                       "caption": str(p.get("caption") or "")[:300], "tagged": tagged}))
+                                       "caption": str(p.get("caption") or "")[:300], "tagged": tagged,
+                                       "image": str(p.get("displayUrl") or "")}))
         if loc:
             places.append({"place": loc, "date": date, "url": url})
     note = ("חשבון פרטי: " + ", ".join("@" + u for u in private)) if private else ""

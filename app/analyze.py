@@ -45,6 +45,8 @@ def clean_line(line: str, store: EvidenceStore) -> dict | None:
             "confidence": "low" if o.get("confidence") == "low" else "high",
             "fix": _s(o.get("fix"), 500),
         }
+    if t == "portrait" and (_s(o.get("appearance")) or _s(o.get("life"))):
+        return {"type": "portrait", "appearance": _s(o.get("appearance"), 900), "life": _s(o.get("life"), 900)}
     if t == "tip" and _s(o.get("text")):
         return {"type": "tip", "text": _s(o.get("text"), 400)}
     if t == "summary":
@@ -99,8 +101,9 @@ async def _gemini_text_stream(settings: Settings, content: list[dict]) -> AsyncI
             yield chunk.text
 
 
-async def stream_findings(store: EvidenceStore, images: list[dict], inp: ScanInput, settings: Settings) -> AsyncIterator[dict]:
-    content = build_user_content(store, images, inp)
+async def stream_findings(store: EvidenceStore, images: list[dict], inp: ScanInput, settings: Settings,
+                          photos=()) -> AsyncIterator[dict]:
+    content = build_user_content(store, images, inp, photos)
     buf = ""
     source = _gemini_text_stream if settings.ai_provider == "gemini" else _text_stream
     async for piece in source(settings, content):

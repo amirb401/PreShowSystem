@@ -35,7 +35,7 @@ def make_sources(**over):
     return srcs, calls
 
 
-async def fake_analyzer(store, images, inp, settings):
+async def fake_analyzer(store, images, inp, settings, **kw):
     yield {"type": "fact", "text": "x", "url": ""}
     yield {"type": "summary", "score": 5, "headline": "h"}
 
@@ -115,7 +115,7 @@ async def test_nothing_found_summary(settings):
     srcs, _ = make_sources(**empty)
     called = []
 
-    async def an(*a):
+    async def an(*a, **kw):
         called.append(1)
         yield {}
     evs = await collect(pipeline.run_scan(ScanInput(name="Dana Levi"), [], settings, sources=srcs, analyzer=an))
@@ -125,7 +125,7 @@ async def test_nothing_found_summary(settings):
 async def test_analyzer_error_reported(settings):
     srcs, _ = make_sources()
 
-    async def bad(*a):
+    async def bad(*a, **kw):
         raise RuntimeError("api down")
         yield {}
     evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=bad))
@@ -162,7 +162,7 @@ async def test_analysis_is_bounded_by_total_deadline(settings, monkeypatch):
     monkeypatch.setattr(pipeline, "TOTAL_DEADLINE_S", 2.0)
     srcs, _ = make_sources()
 
-    async def slow(*a):
+    async def slow(*a, **kw):
         yield {"type": "fact", "text": "first", "url": ""}
         await asyncio.sleep(5)
         yield {"type": "fact", "text": "never", "url": ""}
@@ -229,3 +229,35 @@ async def test_details_instagram_structured(monkeypatch):
 
 async def test_details_none_for_other_sources():
     assert await pipeline.details_event(SourceResult("breaches", "done"), None) is None
+
+
+async def test_portrait_photos_only_from_own_accounts(monkeypatch):
+    fetched = []
+
+    async def fake_fetch(url, client, max_bytes=0):
+        fetched.append((url, max_bytes))
+        return "data:image/jpeg;base64,QUJD"
+    monkeypatch.setattr(pipeline, "fetch_image", fake_fetch)
+    from app.evidence import EvidenceStore
+    store = EvidenceStore()
+    store.add([ev("instagram", "https://www.instagram.com/me/", via="provided", meta={"kind": "profile", "pic": "https://a.cdninstagram.com/pic.jpg"})]
+              + [ev("instagram", f"https://www.instagram.com/p/{i}/", via="provided", meta={"kind": "post", "image": f"https://a.cdninstagram.com/{i}.jpg"}) for i in range(8)]
+              + [ev("instagram", "https://www.instagram.com/p/other/", via="username", meta={"kind": "post", "image": "https://a.cdninstagram.com/other.jpg"})])
+    photos = await pipeline.portrait_photos(store, None)
+    assert len(photos) == 6 and fetched[0][0].endswith("pic.jpg") and fetched[0][1] >= 1_000_000
+    assert all("other" not in u for u, _ in fetched)
+    assert photos[0] == {"media_type": "image/jpeg", "data": "QUJD", "label": "תמונת הפרופיל שלך באינסטגרם"}
+
+
+async def test_portrait_photos_passed_to_analyzer(settings, monkeypatch):
+    async def fake_photos(store, client):
+        return [{"media_type": "image/jpeg", "data": "QUJD", "label": "x"}]
+    monkeypatch.setattr(pipeline, "portrait_photos", fake_photos)
+    seen = {}
+
+    async def an(store, images, inp, settings, **kw):
+        seen.update(kw)
+        yield {"type": "summary", "score": 3, "headline": "h"}
+    srcs, _ = make_sources()
+    await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=an))
+    assert seen["photos"][0]["data"] == "QUJD"

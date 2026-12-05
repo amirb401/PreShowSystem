@@ -31,9 +31,9 @@ def _host_ok(host: str) -> bool:
     return any(host == d or host.endswith("." + d) for d in IMAGE_DOMAINS)
 
 
-async def fetch_image(url: str, client: httpx.AsyncClient) -> str:
+async def fetch_image(url: str, client: httpx.AsyncClient, max_bytes: int = MAX_IMAGE_BYTES) -> str:
     """Return the image as a data: URL, or "" if the host isn't allowed, it's too big, or not an image."""
-    if url.startswith("data:image/") and len(url) < MAX_IMAGE_BYTES:
+    if url.startswith("data:image/") and len(url) < max_bytes:
         return url
     try:
         p = urlsplit(url)
@@ -41,7 +41,7 @@ async def fetch_image(url: str, client: httpx.AsyncClient) -> str:
             return ""
         r = await client.get(url, timeout=8, follow_redirects=False)
         ctype = r.headers.get("content-type", "").split(";")[0].strip()
-        if r.status_code != 200 or not ctype.startswith("image/") or len(r.content) > MAX_IMAGE_BYTES:
+        if r.status_code != 200 or not ctype.startswith("image/") or len(r.content) > max_bytes:
             return ""
         return f"data:{ctype};base64,{base64.b64encode(r.content).decode()}"
     except (httpx.HTTPError, ValueError):

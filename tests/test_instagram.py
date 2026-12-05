@@ -80,3 +80,10 @@ async def test_evidence_meta_for_report(respx_mock, settings, client):
     assert prof["kind"] == "profile" and prof["name"] == "Dana Levi" and prof["bio"].startswith("PM") and prof["followers"] == 812
     post = next(e for e in r.evidence if e.url.endswith("/AAA/")).meta
     assert post["caption"] == "Sunset at the beach" and post["tagged"] == "mom_levi" and post["place"] == "Tel Aviv, Israel"
+
+
+async def test_post_image_in_meta(respx_mock, settings, client):
+    posts = load("ig_posts.json"); posts[0]["displayUrl"] = "https://x.cdninstagram.com/post.jpg"
+    mock(respx_mock, load("ig_details.json"), posts)
+    r = await instagram.run(["https://www.instagram.com/me/"], settings, client)
+    assert next(e for e in r.evidence if e.url.endswith("/AAA/")).meta["image"] == "https://x.cdninstagram.com/post.jpg"

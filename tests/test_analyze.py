@@ -45,3 +45,19 @@ async def test_stream_findings_parses_chunks(monkeypatch, settings):
     monkeypatch.setattr("app.analyze._text_stream", fake_text)
     out = [o async for o in stream_findings(store, [], ScanInput(name="Dana"), settings)]
     assert [o["type"] for o in out] == ["fact", "tip", "summary"] and out[0]["url"] == "https://a.com"
+
+
+def test_portrait_line():
+    o = clean_line('{"type":"portrait","appearance":"שיער כהה ומשקפיים","life":"גר כנראה בתל אביב"}', EvidenceStore())
+    assert o == {"type": "portrait", "appearance": "שיער כהה ומשקפיים", "life": "גר כנראה בתל אביב"}
+    assert clean_line('{"type":"portrait","appearance":"","life":""}', EvidenceStore()) is None
+
+
+def test_portrait_prompt_rules():
+    for s in ("portrait", "appearance", "צבע עור", "מוצא", "משקל", "- P = "):
+        assert s in SYSTEM_PROMPT
+
+
+def test_photos_labeled_in_content():
+    blocks = build_user_content(EvidenceStore(), [], ScanInput(name="Dana"), photos=[{"media_type": "image/jpeg", "data": "AA", "label": "תמונת פרופיל"}])
+    assert blocks[0]["type"] == "text" and "[P1]" in blocks[0]["text"] and blocks[1]["type"] == "image"

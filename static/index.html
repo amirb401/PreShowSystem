@@ -99,6 +99,10 @@
   .sources small, .list small, .muted { color: var(--muted); }
   .note { font-size: 13px; color: var(--muted); text-align: center; margin-top: 22px; }
 
+  .portrait { background: linear-gradient(135deg, #7c5cff22, #22d3ee14); border: 1px solid #7c5cff66; border-radius: 14px; padding: 16px 18px; margin-top: 18px; }
+  .portrait p { margin: 8px 0 0; font-size: 17px; line-height: 1.7; }
+  @media print { .portrait { background: #fff; border-color: #ccc; } }
+
   /* candidates */
   .cands { display: grid; gap: 12px; margin-top: 8px; }
   .cand { display: grid; grid-template-columns: 64px 1fr auto; gap: 12px; align-items: start; background: #0f1426; border: 1px solid var(--line); border-radius: 14px; padding: 12px; cursor: pointer; }
@@ -240,6 +244,12 @@
     <ul class="checklist" id="checklist"></ul>
     <div class="status" id="status"><div class="spin"></div><span id="statusText">מתחילים…</span></div>
     <div class="err" id="err3"></div>
+
+    <div id="portrait" class="portrait hidden">
+      <div class="section-title" style="margin-top:4px">🪞 ככה זר היה מתאר אותך</div>
+      <p id="portraitLook"></p>
+      <p id="portraitLife"></p>
+    </div>
 
     <div class="facts" id="facts"></div>
 
@@ -481,7 +491,7 @@
     prog.timer = startTimer();
     ["facts", "tips", "sources", "checklist", "accList", "brList", "plList", "detList"].forEach((id) => $(id).replaceChildren());
     $("err3").textContent = "";
-    ["tipsWrap", "srcWrap", "extra", "accWrap", "brWrap", "plWrap", "accSensitive", "brNone", "detWrap"].forEach((id) => $(id).classList.add("hidden"));
+    ["tipsWrap", "srcWrap", "extra", "accWrap", "brWrap", "plWrap", "accSensitive", "brNone", "detWrap", "portrait"].forEach((id) => $(id).classList.add("hidden"));
     $("hibpTip").classList.remove("hidden");
     $("score").textContent = "?"; $("ring").style.setProperty("--p", 0);
     $("headline").textContent = "אנחנו מתחילים לקרוא אותך…";
@@ -631,6 +641,11 @@
     if (o.type === "source") setSource(o);
     else if (o.type === "status") { $("statusText").textContent = o.text; setProgress(80, "כותבים את הדוח…"); }
     else if (o.type === "details") renderDetails(o);
+    else if (o.type === "portrait") {
+      $("portraitLook").textContent = o.appearance || "";
+      $("portraitLife").textContent = o.life || "";
+      $("portrait").classList.remove("hidden");
+    }
     else if (o.type === "accounts") renderAccounts(o);
     else if (o.type === "breaches") renderBreaches(o);
     else if (o.type === "places") renderPlaces(o);
