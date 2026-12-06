@@ -15,6 +15,15 @@ class ScanInput:
     phone: str | None = None
     email: str | None = None
     usernames: list[str] = field(default_factory=list)
+    name_en: str = ""
+
+    def names(self) -> list[str]:
+        """Every name version the user gave (Hebrew and/or English), without duplicates."""
+        out = []
+        for n in (self.name, self.name_en):
+            if n and n.lower() not in {o.lower() for o in out}:
+                out.append(n)
+        return out
 
 
 def normalize_usernames(raw) -> list[str]:
@@ -34,6 +43,8 @@ def parse_scan_input(body: dict) -> ScanInput:
     if body.get("consent") is not True:
         raise ValueError("יש לסמן את תיבת האישור")
     name = str(body.get("name") or "").strip()[:80]
+    name_en = str(body.get("name_en") or "").strip()[:80]
+    name_en = name_en if len(name_en) >= 2 else ""
     phone = None
     if str(body.get("phone") or "").strip():
         phone = normalize_israeli_phone(body["phone"])
@@ -45,6 +56,6 @@ def parse_scan_input(body: dict) -> ScanInput:
         if not _EMAIL_RE.match(email) or len(email) > 254:
             raise ValueError("כתובת מייל לא תקינה")
     usernames = normalize_usernames(body.get("usernames") or "")
-    if len(name) < 2 and not phone and not email and not usernames:
+    if len(name) < 2 and not name_en and not phone and not email and not usernames:
         raise ValueError("יש למלא לפחות פרט אחד: שם, טלפון, מייל או שם משתמש")
-    return ScanInput(name=name if len(name) >= 2 else "", phone=phone, email=email, usernames=usernames)
+    return ScanInput(name=name if len(name) >= 2 else "", phone=phone, email=email, usernames=usernames, name_en=name_en)

@@ -110,3 +110,13 @@ async def test_apify_failure_still_returns_candidates(respx_mock, settings, clie
     respx_mock.post(url__startswith=APIFY).mock(return_value=httpx.Response(402))
     out = await candidates.discover(ScanInput(name="Dana Levi"), settings, client)
     assert out[0]["handle"] == "dana.levi" and out[0]["name"] == "Dana Levi" and out[0]["image"] == ""
+
+
+async def test_queries_and_scores_use_both_names(respx_mock, settings, client):
+    route = respx_mock.get(SERP).mock(side_effect=serp_handler({
+        'site:instagram.com "Dana Levi"': [{"title": "Dana Levi (@dana.levi)", "link": "https://www.instagram.com/dana.levi/"}]}))
+    respx_mock.post(url__startswith=APIFY).mock(return_value=ig_details())
+    out = await candidates.discover(ScanInput(name="דנה לוי", name_en="Dana Levi"), settings, client)
+    qs = [c.request.url.params["q"] for c in route.calls]
+    assert 'site:instagram.com "דנה לוי"' in qs and 'site:instagram.com "Dana Levi"' in qs
+    assert out[0]["score"] >= 70  # English profile name scored against the English name too

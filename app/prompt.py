@@ -78,7 +78,7 @@ def build_user_content(store: EvidenceStore, images: list[dict], inp: ScanInput,
         budget -= len(line) + 2
 
     phone = local_formats(inp.phone)[1] if inp.phone else "לא צוין"
-    header = (f"הפרטים שהמשתמש הזין: שם: {inp.name or 'לא צוין'} | טלפון: {phone} | מייל: {inp.email or 'לא צוין'}"
+    header = (f"הפרטים שהמשתמש הזין: שם: {' / '.join(inp.names()) or 'לא צוין'} | טלפון: {phone} | מייל: {inp.email or 'לא צוין'}"
               f" | שמות משתמש: {', '.join(inp.usernames) or 'לא צוינו'}")
     evidence_text = "\n\n".join(lines) if lines else "לא נמצאו ראיות במקורות האוטומטיים."
     blocks.append({"type": "text", "text": f"{header}\n\nהראיות:\n{evidence_text}\n\nהפק את הדוח לפי הפורמט."})

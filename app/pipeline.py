@@ -26,6 +26,7 @@ DEADLINE_S = 110.0        # sources (stages 1-2)
 TOTAL_DEADLINE_S = 170.0  # whole scan including the AI report
 TIMEOUTS = {"google": 15, "email": 60, "accounts": 100, "breaches": 15, "instagram": 120, "facebook": 120}
 IG_CAP = 2
+HIBP_ENABLED = False  # Have I Been Pwned is switched off for now; flip to True to bring it back
 FB_CAP = 1
 
 
@@ -192,7 +193,7 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             ig_urls = [f"https://www.instagram.com/{u}/" for u in inp.usernames]
             ig_urls = [u for u in conf_ig if _handle(u) not in {_handle(x) for x in ig_urls}] + ig_urls
             ig_urls = ig_urls[:IG_CAP]
-            starts = [start(k) for k in ("google", "accounts", "email", "breaches")]
+            starts = [start(k) for k in ("google", "accounts", "email") + (("breaches",) if HIBP_ENABLED else ())]
             if ig_urls:
                 starts.append(start("instagram", urls=ig_urls, via={u: "provided" for u in ig_urls}))
             if conf_fb:

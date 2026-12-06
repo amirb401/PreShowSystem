@@ -34,3 +34,8 @@ async def test_google_drops_sensitive_domains(respx_mock, settings, client):
     respx_mock.get("https://serpapi.com/search.json").mock(return_value=httpx.Response(200, json=rows))
     r = await google.run(ScanInput(name="Dana Levi"), settings, client)
     assert [e.url for e in r.evidence] == ["https://example.com/dana"]
+
+
+def test_build_queries_both_names():
+    q = google.build_queries(ScanInput(name="דנה לוי", name_en="Dana Levi"))
+    assert q == [('"דנה לוי"', "name"), ('"Dana Levi"', "name")]

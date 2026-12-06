@@ -168,8 +168,10 @@
   <section class="card hidden" id="step1">
     <h2>נתחיל <small class="muted" style="font-size:14px;font-weight:400" id="hello"></small></h2>
     <p class="sub">כל השדות לא חובה. ככל שתמלאו יותר, נמצא יותר.</p>
-    <label class="f" for="name">שם מלא</label>
-    <input type="text" id="name" autocomplete="name" placeholder="ישראל ישראלי" />
+    <label class="f" for="name">שם מלא בעברית</label>
+    <input type="text" id="name" autocomplete="off" placeholder="ישראל ישראלי" />
+    <label class="f" for="nameEn">Full name in English <small>(אם יש לך גם שם באנגלית ברשתות)</small></label>
+    <input type="text" id="nameEn" autocomplete="name" placeholder="Israel Israeli" dir="ltr" />
     <label class="f" for="phone">מספר נייד</label>
     <input type="tel" id="phone" autocomplete="tel" inputmode="tel" placeholder="050-1234567" dir="ltr" />
     <label class="f" for="email">מייל</label>
@@ -193,8 +195,6 @@
       <input type="password" id="kSerp" autocomplete="off" dir="ltr" placeholder="serpapi.com" />
       <label class="f" for="kApify">Apify token <small>(אינסטגרם ופייסבוק)</small></label>
       <input type="password" id="kApify" autocomplete="off" dir="ltr" placeholder="apify_api_..." />
-      <label class="f" for="kHibp">Have I Been Pwned key <small>(לא חובה)</small></label>
-      <input type="password" id="kHibp" autocomplete="off" dir="ltr" />
       <button class="ghost" id="keysClear" type="button">מחיקת המפתחות מהדפדפן</button>
     </details>
     <button class="primary" id="startBtn" disabled>המשך</button>
@@ -342,7 +342,7 @@
 
   // ---- My keys: stored only in this browser, sent with each request
   const KEY_FIELDS = { kProvider: "ai_provider", kGemini: "gemini_api_key", kAnthropic: "anthropic_api_key",
-                       kSerp: "serpapi_api_key", kApify: "apify_token", kHibp: "hibp_api_key" };
+                       kSerp: "serpapi_api_key", kApify: "apify_token" };
   const STORE_KEY = "exposure-scanner-keys";
   function loadKeys() {
     let saved = {};
@@ -362,7 +362,7 @@
   function keysStatus() {
     const k = myKeys();
     const ai = k.ai_provider === "anthropic" ? k.anthropic_api_key : k.gemini_api_key;
-    const n = [ai, k.serpapi_api_key, k.apify_token, k.hibp_api_key].filter(Boolean).length;
+    const n = [ai, k.serpapi_api_key, k.apify_token].filter(Boolean).length;
     $("keysStatus").textContent = n ? `(${n} מוגדרים${ai ? "" : ", חסר מפתח AI"})` : "(לא הוגדרו)";
   }
   Object.keys(KEY_FIELDS).forEach((id) => $(id).addEventListener("input", saveKeys));
@@ -407,7 +407,7 @@
   try { const saved = sessionStorage.getItem(CODE_KEY); if (saved) login(saved, true); } catch {}
 
   // ---- Step 1
-  const fields = ["name", "phone", "email", "usernames"];
+  const fields = ["name", "nameEn", "phone", "email", "usernames"];
   const anyField = () => fields.some((id) => $(id).value.trim().length >= 2);
   const validate1 = () => { $("startBtn").disabled = !($("consent").checked && anyField()); };
   fields.forEach((id) => $(id).addEventListener("input", validate1));
@@ -416,7 +416,7 @@
   async function start() {
     $("err1").textContent = "";
     $("startBtn").disabled = true;
-    const body = Object.fromEntries(fields.map((id) => [id, $(id).value.trim()]));
+    const body = Object.fromEntries(fields.map((id) => [id === "nameEn" ? "name_en" : id, $(id).value.trim()]));
     body.consent = $("consent").checked; body.test_code = state.code;
     try {
       const res = await post("/api/start", body);
@@ -426,7 +426,7 @@
         return;
       }
       state.token = (await res.json()).token;
-      state.who = [body.name, body.phone, body.email, body.usernames].filter(Boolean).join(" · ");
+      state.who = [body.name, body.name_en, body.phone, body.email, body.usernames].filter(Boolean).join(" · ");
       show("stepC");
       loadCandidates();
     } catch { $("err1").textContent = "אין חיבור לשרת. ודאו שהוא רץ ונסו שוב."; }

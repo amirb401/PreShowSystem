@@ -23,3 +23,15 @@ def test_ok_full():
 
 def test_usernames_reject_option_like_and_dedupe_case():
     assert normalize_usernames("-h, --help, .., ..x, John, john, ok") == ["John", "ok"]
+
+
+def test_english_name_field():
+    s = parse_scan_input({"name": "דנה לוי", "name_en": " Dana Levi ", "consent": True})
+    assert s.name == "דנה לוי" and s.name_en == "Dana Levi"
+    assert parse_scan_input({"name_en": "Dana Levi", "consent": True}).name_en == "Dana Levi"
+
+
+def test_names_list_dedupes():
+    s = parse_scan_input({"name": "Dana Levi", "name_en": "dana levi", "consent": True})
+    assert s.names() == ["Dana Levi"]
+    assert parse_scan_input({"name": "דנה לוי", "name_en": "Dana Levi", "consent": True}).names() == ["דנה לוי", "Dana Levi"]

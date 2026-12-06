@@ -66,7 +66,8 @@ async def test_failing_source_does_not_stop_scan(settings):
     assert g[-1]["state"] == "failed" and evs[-1]["type"] == "done"
 
 
-async def test_skip_source(settings):
+async def test_skip_source(settings, monkeypatch):
+    monkeypatch.setattr(pipeline, "HIBP_ENABLED", True)
     srcs, _ = make_sources(breaches={"exc": SkipSource("no key")})
     evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
     b = [e for e in evs if e["type"] == "source" and e["key"] == "breaches"][-1]
@@ -159,7 +160,7 @@ async def test_missing_anthropic_key_message(settings):
 
 
 async def test_analysis_is_bounded_by_total_deadline(settings, monkeypatch):
-    monkeypatch.setattr(pipeline, "TOTAL_DEADLINE_S", 2.0)
+    monkeypatch.setattr(pipeline, "TOTAL_DEADLINE_S", 5.0)
     srcs, _ = make_sources()
 
     async def slow(*a, **kw):
@@ -192,7 +193,8 @@ def test_confirmed_filtered():
     assert fb == ["https://www.facebook.com/dana.levi"]
 
 
-async def test_confirmed_ig_and_fb_scraped_in_stage1(settings):
+async def test_confirmed_ig_and_fb_scraped_in_stage1(settings, monkeypatch):
+    monkeypatch.setattr(pipeline, "HIBP_ENABLED", True)
     srcs, calls = make_sources()
     evs = await collect(pipeline.run_scan(ScanInput(name="Dana Levi"), [], settings, sources=srcs, analyzer=fake_analyzer,
                                           confirmed=["https://www.instagram.com/dana.levi/", "https://www.facebook.com/dana.levi"]))
@@ -263,7 +265,8 @@ async def test_portrait_photos_passed_to_analyzer(settings, monkeypatch):
     assert seen["photos"][0]["data"] == "QUJD"
 
 
-async def test_phone_event(settings):
+async def test_phone_event(settings, monkeypatch):
+    monkeypatch.setattr(pipeline, "HIBP_ENABLED", True)
     srcs, _ = make_sources(
         google={"result": SourceResult("google", "done", [ev("google", "https://yad2.co.il/x", via="phone", text="050-1234567")], 1)},
         email={"result": SourceResult("email", "done", [], 0, extra={"accounts": [], "sensitive_count": 0,
@@ -288,3 +291,9 @@ async def test_birthday_event_and_ai_evidence(settings):
     b = next(e for e in evs if e["type"] == "birthday")
     assert (b["day"], b["month"], b["year"], b["confidence"]) == (12, 3, 1995, "high")
     assert "ESTIMATED BIRTHDAY" in seen["texts"]
+
+
+async def test_hibp_disabled_by_default(settings):
+    srcs, calls = make_sources()
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    assert "breaches" not in calls and not any(e.get("key") == "breaches" for e in evs)

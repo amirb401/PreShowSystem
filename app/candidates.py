@@ -56,8 +56,8 @@ def _name_from_title(title: str) -> str:
 def _queries(inp: ScanInput) -> list[tuple[str, bool]]:
     """(query, strong) pairs. Strong = found through the phone or email."""
     q = []
-    if inp.name:
-        q += [(f'site:instagram.com "{inp.name}"', False), (f'site:facebook.com "{inp.name}"', False)]
+    for n in inp.names():
+        q += [(f'site:instagram.com "{n}"', False), (f'site:facebook.com "{n}"', False)]
     if inp.email:
         local = inp.email.split("@")[0]
         if len(local) >= 3:
@@ -112,9 +112,10 @@ async def discover(inp: ScanInput, settings: Settings, client: httpx.AsyncClient
         except (httpx.HTTPError, ValueError) as e:
             log.warning("candidate enrichment failed: %s", type(e).__name__)
 
-    hints = list(inp.usernames) + ([inp.email.split("@")[0]] if inp.email else []) + ([inp.name] if inp.name else [])
-    for c in others:
-        c["score"], c["reasons"] = match(inp.name, hints, c["handle"], c["name"], c["bio"], c["_strong"])
+    hints = list(inp.usernames) + ([inp.email.split("@")[0]] if inp.email else []) + inp.names()
+    for c in others:  # score against each name version (Hebrew / English) and keep the best
+        c["score"], c["reasons"] = max((match(n, hints, c["handle"], c["name"], c["bio"], c["_strong"]) for n in (inp.names() or [""])),
+                                       key=lambda sr: sr[0])
     for c in entered:
         c["score"], c["reasons"] = 100, ["הזנת את שם המשתמש הזה, אז הוא ייסרק בכל מקרה"]
     others.sort(key=lambda c: -c["score"])

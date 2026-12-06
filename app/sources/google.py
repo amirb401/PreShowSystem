@@ -17,8 +17,8 @@ log = logging.getLogger(__name__)
 
 def build_queries(inp: ScanInput) -> list[tuple[str, str]]:
     q = []
-    if inp.name:
-        q.append((f'"{inp.name}"', "name"))
+    for n in inp.names():
+        q.append((f'"{n}"', "name"))
     if inp.phone:
         a, b = local_formats(inp.phone)
         q.append((f'"{a}" OR "{b}"', "phone"))
