@@ -14,6 +14,7 @@ SYSTEM_PROMPT = """אתה חוקר פרטיות שכותב כמו מנטליסט
 - I = פרופיל ופוסטים באינסטגרם (ביו, מקומות מתויגים, תאריכים, כיתובים, אנשים מתויגים)
 - F = פוסטים ציבוריים בפייסבוק
 - S = צילומי מסך שהמשתמש העלה של הפרופילים שלו כפי שזר רואה אותם
+- R = אתרים שבהם מופיעה תמונת הפרופיל של המשתמש (חיפוש תמונה הפוך)
 - P = תמונות מהחשבונות שהמשתמש אישר שהם שלו (תמונת פרופיל ופוסטים)
 
 איך כותבים כל ממצא:
@@ -54,7 +55,7 @@ SYSTEM_PROMPT = """אתה חוקר פרטיות שכותב כמו מנטליסט
 
 _VIA_HE = {"name": "השם", "phone": "מספר הטלפון", "email": "המייל", "username": "שם המשתמש",
            "provided": "חשבון שהמשתמש מסר", "screenshot": "צילום מסך"}
-_ORDER = ["google", "email", "breaches", "accounts", "instagram", "facebook"]
+_ORDER = ["google", "photos", "email", "breaches", "accounts", "instagram", "facebook"]
 
 
 def build_user_content(store: EvidenceStore, images: list[dict], inp: ScanInput, photos=()) -> list[dict]:

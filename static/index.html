@@ -318,7 +318,7 @@
   const RISK = { high: "סיכון גבוה", medium: "סיכון בינוני", low: "סיכון נמוך" };
   const SOURCES = {
     google: "גוגל", accounts: "חשבונות לפי שם משתמש", email: "אתרים שהמייל רשום בהם",
-    breaches: "דליפות מידע", instagram: "אינסטגרם", facebook: "פייסבוק",
+    breaches: "דליפות מידע", instagram: "אינסטגרם", facebook: "פייסבוק", photos: "תמונת הפרופיל שלך ברשת",
   };
 
   function show(step) {
@@ -553,7 +553,7 @@
 
   // ---- "what we found, source by source"
   const VIA = { phone: "נמצא לפי מספר הטלפון", email: "נמצא לפי המייל", username: "נמצא לפי שם המשתמש", name: "נמצא לפי השם בלבד (ייתכן שזה מישהו אחר)" };
-  const DET_TITLE = { google: "🔎 גוגל", instagram: "📷 אינסטגרם", facebook: "👤 פייסבוק" };
+  const DET_TITLE = { google: "🔎 גוגל", instagram: "📷 אינסטגרם", facebook: "👤 פייסבוק", photos: "🖼️ איפה עוד מופיעה תמונת הפרופיל שלך" };
   function itemLink(url, text) { return safeUrl(url) ? link(url, text || url) : el("span", null, text || ""); }
   function renderDetails(o) {
     const items = o.items || [];
@@ -596,6 +596,14 @@
         if (p.caption) d.append(el("div", "sub2", p.caption));
         if (p.tagged) d.append(el("div", "sub2", "מתויגים: " + p.tagged));
         box.append(d);
+      }
+    } else if (o.source === "photos") {
+      box.append(el("div", "sub2", "חיפשנו את תמונת הפרופיל שלך בחיפוש תמונה הפוך של גוגל. אלה אתרים שמציגים את אותה תמונה:"));
+      for (const p of items) {
+        const d = el("div", "item igprof");
+        if (typeof p.image === "string" && p.image.startsWith("data:image/")) { const im = el("img"); im.src = p.image; im.alt = ""; im.style.borderRadius = "8px"; d.append(im); }
+        const t = el("div"); t.append(itemLink(p.url, p.title || p.url)); t.append(el("div", "sub2", p.source || ""));
+        d.append(t); box.append(d);
       }
     } else {
       for (const p of items) {

@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 PREFIX = {"google": "G", "accounts": "A", "email": "E", "breaches": "B",
-          "instagram": "I", "facebook": "F", "screenshot": "S"}
+          "instagram": "I", "facebook": "F", "screenshot": "S", "photos": "R"}
 STRONG_VIA = {"phone", "email", "username", "provided"}
 _VIA_RANK = {"name": 0, "screenshot": 0, "username": 1, "email": 2, "phone": 2, "provided": 3}
 

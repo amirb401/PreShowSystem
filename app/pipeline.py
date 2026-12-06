@@ -17,14 +17,14 @@ from .evidence import Evidence, EvidenceStore, profile_handle, social_candidates
 from .inputs import ScanInput
 from .phone import mask_phone
 from .phone_checks import breach_items, partial_items, text_exposure
-from .sources import facebook, google, hibp, holehe_src, instagram, maigret_src
+from .sources import facebook, google, hibp, holehe_src, instagram, lens, maigret_src
 from .sources.base import SkipSource, SourceResult
 
 log = logging.getLogger(__name__)
 
 DEADLINE_S = 110.0        # sources (stages 1-2)
 TOTAL_DEADLINE_S = 170.0  # whole scan including the AI report
-TIMEOUTS = {"google": 15, "email": 60, "accounts": 100, "breaches": 15, "instagram": 120, "facebook": 120}
+TIMEOUTS = {"google": 15, "email": 60, "accounts": 100, "breaches": 15, "instagram": 120, "facebook": 120, "photos": 50}
 IG_CAP = 2
 HIBP_ENABLED = False  # Have I Been Pwned is switched off for now; flip to True to bring it back
 FB_CAP = 1
@@ -51,6 +51,7 @@ DEFAULT_SOURCES: dict[str, Source] = {
     "email": lambda c: holehe_src.run(c["inp"], c["settings"]),
     "breaches": lambda c: hibp.run(c["inp"], c["settings"], c["client"]),
     "instagram": lambda c: instagram.run(c["urls"], c["settings"], c["client"], via=c["via"]),
+    "photos": lambda c: lens.run(c["urls"], c["settings"], c["client"]),
     "facebook": lambda c: facebook.run(c["urls"], c["settings"], c["client"], via=next(iter(c["via"].values()), "username")),
 }
 
@@ -64,6 +65,11 @@ def _handle(url: str) -> str:
 
 async def details_event(r: SourceResult, client) -> dict | None:
     """Structured items for the 'what we found, source by source' report section."""
+    if r.key == "photos" and r.state == "done":
+        imgs = await asyncio.gather(*(fetch_image(m["thumbnail"], client) if m.get("thumbnail") else asyncio.sleep(0, "")
+                                      for m in r.extra.get("matches", [])))
+        return {"type": "details", "source": "photos", "items": [{"title": m["title"], "url": m["url"], "source": m["source"],
+                                                                  "image": img} for m, img in zip(r.extra.get("matches", []), imgs)]}
     if r.state != "done" or r.key not in ("google", "instagram", "facebook"):
         return None
     items = []
@@ -218,6 +224,14 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
                 yield e
             async for e in drain():
                 yield e
+
+            # ---- Stage 2b: where else do the user's own profile pictures appear?
+            own_pics = [e.meta["pic"] for e in store.all()
+                        if e.source == "instagram" and e.via == "provided" and e.meta.get("kind") == "profile" and e.meta.get("pic")]
+            if own_pics and loop.time() < deadline:
+                yield start("photos", urls=own_pics)
+                async for e in drain():
+                    yield e
 
             # ---- Phone exposure, from everything collected so far
             yield {"type": "phone", "items": text_exposure(store, inp.phone) + partial_items(phone_extra["partial"])

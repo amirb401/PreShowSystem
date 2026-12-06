@@ -29,6 +29,7 @@ def make_sources(**over):
         "breaches": rec("breaches", SourceResult("breaches", "done", [], 0, extra={"breaches": [], "sensitive_count": 0})),
         "instagram": rec("instagram", SourceResult("instagram", "done", [], 0, extra={"places": [{"place": "Bangkok", "date": "2025-07-15", "url": "https://www.instagram.com/p/B/"}], "private": []})),
         "facebook": rec("facebook"),
+        "photos": rec("photos"),
     }
     for k, v in over.items():
         srcs[k] = rec(k, **v) if isinstance(v, dict) else v
@@ -297,3 +298,20 @@ async def test_hibp_disabled_by_default(settings):
     srcs, calls = make_sources()
     evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
     assert "breaches" not in calls and not any(e.get("key") == "breaches" for e in evs)
+
+
+async def test_photos_stage_uses_own_profile_pictures(settings):
+    srcs, calls = make_sources(instagram={"result": SourceResult("instagram", "done", [
+        ev("instagram", "https://www.instagram.com/dl/", via="provided", meta={"kind": "profile", "pic": "https://a.cdninstagram.com/dl.jpg"})], 1,
+        extra={"places": [], "private": []})},
+        photos={"result": SourceResult("photos", "done", [], 0, extra={"matches": [{"title": "Team", "url": "https://acme.com/team", "source": "Acme", "thumbnail": ""}]})})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    assert calls["photos"][0]["urls"] == ["https://a.cdninstagram.com/dl.jpg"]
+    d = next(e for e in evs if e["type"] == "details" and e["source"] == "photos")
+    assert d["items"][0]["url"] == "https://acme.com/team" and d["items"][0]["source"] == "Acme"
+
+
+async def test_no_photos_stage_without_own_pictures(settings):
+    srcs, calls = make_sources()
+    await collect(pipeline.run_scan(ScanInput(name="Dana Levi"), [], settings, sources=srcs, analyzer=fake_analyzer))
+    assert "photos" not in calls
