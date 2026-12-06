@@ -33,7 +33,7 @@ async def test_lens_finds_other_sites(respx_mock, settings, client):
 async def test_lens_caps_photos_and_results(respx_mock, settings, client):
     route = respx_mock.get(SERP).mock(return_value=matches(*[(f"t{i}", f"https://s{i}.com/p", f"S{i}") for i in range(40)]))
     r = await lens.run([PIC, PIC + "2", PIC + "3"], settings, client)
-    assert len(route.calls) == 2 and len(r.extra["matches"]) == 15
+    assert len(route.calls) == 2 and len(r.extra["matches"]) == 30
 
 
 async def test_lens_skip(client):

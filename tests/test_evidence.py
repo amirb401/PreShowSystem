@@ -36,3 +36,12 @@ def test_duplicate_merges_richer_content():
     s.add([ev("instagram", "https://www.instagram.com/john/", via="provided", text="bio: PM at Acme", meta={"private": True})])
     (item,) = s.all()
     assert "bio: PM at Acme" in item.text and "john on Instagram" in item.text and item.meta["private"] is True
+
+
+def test_linkedin_profile_handle():
+    from app.evidence import profile_handle
+    assert profile_handle("https://il.linkedin.com/in/dana-levi-123/", "linkedin") == "dana-levi-123"
+    assert profile_handle("https://www.linkedin.com/in/DanaL?trk=x", "linkedin") == "danal"
+    assert profile_handle("https://www.linkedin.com/company/wix", "linkedin") is None
+    assert profile_handle("https://www.linkedin.com/posts/dana_x", "linkedin") is None
+    assert profile_handle("https://example.com/in/dana", "linkedin") is None

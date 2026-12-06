@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 PREFIX = {"google": "G", "accounts": "A", "email": "E", "breaches": "B",
-          "instagram": "I", "facebook": "F", "screenshot": "S", "photos": "R"}
+          "instagram": "I", "facebook": "F", "screenshot": "S", "photos": "R", "linkedin": "L"}
 STRONG_VIA = {"phone", "email", "username", "provided"}
 _VIA_RANK = {"name": 0, "screenshot": 0, "username": 1, "email": 2, "phone": 2, "provided": 3}
 
@@ -70,9 +70,13 @@ class EvidenceStore:
 
 
 def profile_handle(url: str, platform: str) -> str | None:
-    """Return 'domain/handle' if url is a profile page on the platform, else None."""
+    """Return the profile handle if url is a profile page on the platform, else None."""
     p = urlsplit(url)
     host = p.netloc.lower().removeprefix("www.").removeprefix("m.")
+    if platform == "linkedin":  # public profiles live at (xx.)linkedin.com/in/<handle>
+        segs = [s for s in p.path.split("/") if s]
+        ok = host == "linkedin.com" or host.endswith(".linkedin.com")
+        return segs[1].lower() if ok and len(segs) >= 2 and segs[0].lower() == "in" else None
     if host not in _DOMAINS[platform]:
         return None
     segs = [s for s in p.path.split("/") if s]

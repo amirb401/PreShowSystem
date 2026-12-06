@@ -16,6 +16,7 @@ from .matching import match
 from .phone import local_formats
 from .sources import google
 from .sources.apify import run_actor
+from .sources.linkedin import split_title
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +58,7 @@ def _queries(inp: ScanInput) -> list[tuple[str, bool]]:
     """(query, strong) pairs. Strong = found through the phone or email."""
     q = []
     for n in inp.names():
-        q += [(f'site:instagram.com "{n}"', False), (f'site:facebook.com "{n}"', False)]
+        q += [(f'site:instagram.com "{n}"', False), (f'site:facebook.com "{n}"', False), (f'site:linkedin.com/in "{n}"', False)]
     if inp.email:
         local = inp.email.split("@")[0]
         if len(local) >= 3:
@@ -86,12 +87,19 @@ async def discover(inp: ScanInput, settings: Settings, client: httpx.AsyncClient
         for (_, strong), rows in zip(queries, results):
             for r in rows:
                 url = str(r.get("link") or "")
-                for platform in ("instagram", "facebook"):
+                for platform in ("instagram", "facebook", "linkedin"):
                     handle = profile_handle(url, platform)
                     if not handle or (platform == "instagram" and handle in provided):
                         continue
-                    c = found.setdefault((platform, handle), _card(platform, url, handle, _name_from_title(str(r.get("title") or "")),
-                                                                   str(r.get("thumbnail") or "")))
+                    title = str(r.get("title") or "")
+                    if platform == "linkedin":
+                        li_name, li_headline = split_title(title)
+                        c = found.setdefault((platform, handle), _card(platform, url, handle, li_name, str(r.get("thumbnail") or "")))
+                        c["headline"] = c.get("headline") or li_headline
+                        c["bio"] = c["bio"] or str(r.get("snippet") or "")[:200]
+                    else:
+                        c = found.setdefault((platform, handle), _card(platform, url, handle, _name_from_title(title),
+                                                                       str(r.get("thumbnail") or "")))
                     c["_strong"] = c["_strong"] or strong
 
     others = list(found.values())

@@ -30,6 +30,7 @@ def make_sources(**over):
         "instagram": rec("instagram", SourceResult("instagram", "done", [], 0, extra={"places": [{"place": "Bangkok", "date": "2025-07-15", "url": "https://www.instagram.com/p/B/"}], "private": []})),
         "facebook": rec("facebook"),
         "photos": rec("photos"),
+        "linkedin": rec("linkedin"),
     }
     for k, v in over.items():
         srcs[k] = rec(k, **v) if isinstance(v, dict) else v
@@ -315,3 +316,17 @@ async def test_no_photos_stage_without_own_pictures(settings):
     srcs, calls = make_sources()
     await collect(pipeline.run_scan(ScanInput(name="Dana Levi"), [], settings, sources=srcs, analyzer=fake_analyzer))
     assert "photos" not in calls
+
+
+def test_filter_linkedin():
+    assert pipeline.filter_linkedin(["https://il.linkedin.com/in/a", "https://www.linkedin.com/in/b", "https://evil.com/in/c", "https://www.linkedin.com/company/x"]) == ["https://il.linkedin.com/in/a"]
+
+
+async def test_confirmed_linkedin_scraped(settings):
+    srcs, calls = make_sources(linkedin={"result": SourceResult("linkedin", "done", [], 1, extra={
+        "profile": {"url": "https://il.linkedin.com/in/a", "name": "Dana", "headline": "PM - Wix", "snippet": "s"}, "mentions": []})})
+    evs = await collect(pipeline.run_scan(ScanInput(name="Dana Levi"), [], settings, sources=srcs, analyzer=fake_analyzer,
+                                          confirmed=["https://il.linkedin.com/in/a"]))
+    assert calls["linkedin"][0]["urls"] == ["https://il.linkedin.com/in/a"]
+    d = next(e for e in evs if e["type"] == "details" and e["source"] == "linkedin")
+    assert d["items"][0] == {"kind": "profile", "url": "https://il.linkedin.com/in/a", "name": "Dana", "headline": "PM - Wix", "snippet": "s"}

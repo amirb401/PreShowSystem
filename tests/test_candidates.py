@@ -120,3 +120,17 @@ async def test_queries_and_scores_use_both_names(respx_mock, settings, client):
     qs = [c.request.url.params["q"] for c in route.calls]
     assert 'site:instagram.com "דנה לוי"' in qs and 'site:instagram.com "Dana Levi"' in qs
     assert out[0]["score"] >= 70  # English profile name scored against the English name too
+
+
+async def test_linkedin_candidates(respx_mock, settings, client):
+    route = respx_mock.get(SERP).mock(side_effect=serp_handler({
+        'site:linkedin.com/in "Dana Levi"': [{"title": "Dana Levi - Product Manager - Wix | LinkedIn",
+                                               "link": "https://il.linkedin.com/in/dana-levi-123",
+                                               "snippet": "Tel Aviv · Product Manager at Wix · Education: Tel Aviv University"}]}))
+    respx_mock.post(url__startswith=APIFY).mock(return_value=ig_details())
+    out = await candidates.discover(ScanInput(name_en="Dana Levi"), settings, client)
+    li = next(c for c in out if c["platform"] == "linkedin")
+    assert li["handle"] == "dana-levi-123" and li["name"] == "Dana Levi"
+    assert li["headline"] == "Product Manager - Wix" and "Tel Aviv University" in li["bio"]
+    assert li["score"] >= 55
+    assert any('site:linkedin.com/in "Dana Levi"' == c.request.url.params["q"] for c in route.calls)

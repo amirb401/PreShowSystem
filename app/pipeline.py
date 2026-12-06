@@ -17,17 +17,25 @@ from .evidence import Evidence, EvidenceStore, profile_handle, social_candidates
 from .inputs import ScanInput
 from .phone import mask_phone
 from .phone_checks import breach_items, partial_items, text_exposure
-from .sources import facebook, google, hibp, holehe_src, instagram, lens, maigret_src
+from .sources import facebook, google, hibp, holehe_src, instagram, lens, linkedin, maigret_src
 from .sources.base import SkipSource, SourceResult
 
 log = logging.getLogger(__name__)
 
 DEADLINE_S = 110.0        # sources (stages 1-2)
 TOTAL_DEADLINE_S = 170.0  # whole scan including the AI report
-TIMEOUTS = {"google": 15, "email": 60, "accounts": 100, "breaches": 15, "instagram": 120, "facebook": 120, "photos": 50}
+TIMEOUTS = {"google": 15, "email": 60, "accounts": 100, "breaches": 15, "instagram": 120, "facebook": 120, "photos": 50, "linkedin": 30}
 IG_CAP = 2
 HIBP_ENABLED = False  # Have I Been Pwned is switched off for now; flip to True to bring it back
 FB_CAP = 1
+
+
+def filter_linkedin(urls) -> list[str]:
+    """The first confirmed LinkedIn profile URL (one per scan)."""
+    for u in urls or []:
+        if isinstance(u, str) and u.startswith("https://") and profile_handle(u, "linkedin"):
+            return [u]
+    return []
 
 
 def filter_confirmed(urls) -> tuple[list[str], list[str]]:
@@ -51,6 +59,7 @@ DEFAULT_SOURCES: dict[str, Source] = {
     "email": lambda c: holehe_src.run(c["inp"], c["settings"]),
     "breaches": lambda c: hibp.run(c["inp"], c["settings"], c["client"]),
     "instagram": lambda c: instagram.run(c["urls"], c["settings"], c["client"], via=c["via"]),
+    "linkedin": lambda c: linkedin.run(c["urls"], c["inp"], c["settings"], c["client"]),
     "photos": lambda c: lens.run(c["urls"], c["settings"], c["client"]),
     "facebook": lambda c: facebook.run(c["urls"], c["settings"], c["client"], via=next(iter(c["via"].values()), "username")),
 }
@@ -70,6 +79,12 @@ async def details_event(r: SourceResult, client) -> dict | None:
                                       for m in r.extra.get("matches", [])))
         return {"type": "details", "source": "photos", "items": [{"title": m["title"], "url": m["url"], "source": m["source"],
                                                                   "image": img} for m, img in zip(r.extra.get("matches", []), imgs)]}
+    if r.key == "linkedin" and r.state == "done":
+        prof, items = r.extra.get("profile"), []
+        if prof:
+            items.append({"kind": "profile", **prof})
+        items += [{"kind": "mention", **m} for m in r.extra.get("mentions", [])]
+        return {"type": "details", "source": "linkedin", "items": items}
     if r.state != "done" or r.key not in ("google", "instagram", "facebook"):
         return None
     items = []
@@ -204,6 +219,8 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
                 starts.append(start("instagram", urls=ig_urls, via={u: "provided" for u in ig_urls}))
             if conf_fb:
                 starts.append(start("facebook", urls=conf_fb, via={u: "provided" for u in conf_fb}))
+            if conf_li := filter_linkedin(confirmed):
+                starts.append(start("linkedin", urls=conf_li))
             for e in starts:
                 yield e
             async for e in drain():

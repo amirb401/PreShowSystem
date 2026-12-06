@@ -13,7 +13,7 @@ from .base import SkipSource, SourceResult
 
 log = logging.getLogger(__name__)
 MAX_PHOTOS = 2
-MAX_MATCHES = 15
+MAX_MATCHES = 30
 _SELF_HOSTS = ("instagram.com", "cdninstagram.com", "fbcdn.net")  # the account itself / its CDN: not news
 
 

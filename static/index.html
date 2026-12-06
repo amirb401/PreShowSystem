@@ -205,7 +205,7 @@
   <!-- STEP: candidates -->
   <section class="card hidden" id="stepC">
     <h2>מי מאלה זה את/ה?</h2>
-    <p class="sub">מצאנו פרופילים שאולי שלך. סמנו את אלה ששלך (עד 2 באינסטגרם ו-1 בפייסבוק), ורק אותם נסרוק לעומק.</p>
+    <p class="sub">מצאנו פרופילים שאולי שלך. סמנו את אלה ששלך (עד 2 באינסטגרם, 1 בפייסבוק ו-1 בלינקדאין), ורק אותם נסרוק לעומק.</p>
     <div class="status" id="candStatus"><div class="spin"></div><span>מחפשים פרופילים שאולי שלך… (עד חצי דקה)</span></div>
     <div class="cands" id="cands"></div>
     <p class="muted hidden" id="candNone">לא מצאנו פרופילים נוספים שנראים כמו שלך. אפשר להמשיך.</p>
@@ -307,7 +307,7 @@
   const state = { token: null, code: "", who: "", cands: [], confirmed: new Set() };
   const STEPS = ["step1", "stepC", "step3"];
   const ALL = ["step0", ...STEPS];
-  const CAPS = { instagram: 2, facebook: 1 };
+  const CAPS = { instagram: 2, facebook: 1, linkedin: 1 };
   const MAX_IMAGES = 8, MAX_SIDE = 1568;
   const CAT = {
     family: ["👨‍👩‍👧", "משפחה"], work: ["💼", "עבודה"], education: ["🎓", "לימודים וצבא"], travel: ["✈️", "טיולים"],
@@ -318,7 +318,7 @@
   const RISK = { high: "סיכון גבוה", medium: "סיכון בינוני", low: "סיכון נמוך" };
   const SOURCES = {
     google: "גוגל", accounts: "חשבונות לפי שם משתמש", email: "אתרים שהמייל רשום בהם",
-    breaches: "דליפות מידע", instagram: "אינסטגרם", facebook: "פייסבוק", photos: "תמונת הפרופיל שלך ברשת",
+    breaches: "דליפות מידע", instagram: "אינסטגרם", facebook: "פייסבוק", photos: "תמונת הפרופיל שלך ברשת", linkedin: "לינקדאין",
   };
 
   function show(step) {
@@ -456,15 +456,16 @@
     $("candNone").classList.toggle("hidden", state.cands.length > 0);
     for (const c of state.cands) {
       const card = el("label", "cand" + (state.confirmed.has(c.url) ? " on" : ""));
-      const pic = typeof c.image === "string" && c.image.startsWith("data:image/") ? el("img") : el("div", "noimg", c.platform === "instagram" ? "📷" : "👤");
+      const pic = typeof c.image === "string" && c.image.startsWith("data:image/") ? el("img") : el("div", "noimg", { instagram: "📷", facebook: "👤", linkedin: "💼" }[c.platform] || "👤");
       if (pic.tagName === "IMG") { pic.src = c.image; pic.alt = c.name || c.handle; }
       const mid = el("div");
       mid.append(el("div", "nm", c.name || c.handle));
-      const plat = c.platform === "instagram" ? "אינסטגרם" : "פייסבוק";
+      const plat = { instagram: "אינסטגרם", facebook: "פייסבוק", linkedin: "לינקדאין" }[c.platform] || c.platform;
       const meta = [plat, "@" + c.handle];
       if (c.followers != null) meta.push(`${Number(c.followers).toLocaleString("he-IL")} עוקבים`);
       if (c.private === true) meta.push("🔒 פרטי");
       mid.append(el("div", "meta", meta.join(" · ")));
+      if (c.headline) mid.append(el("div", "meta", "💼 " + c.headline));
       if (c.bio) mid.append(el("div", "meta", c.bio));
       if (c.missing) mid.append(el("div", "meta", "⚠️ לא מצאנו חשבון אינסטגרם בשם הזה. נבדוק אותו רק באתרים אחרים."));
       if (safeUrl(c.url)) { const a = link(c.url, "פתיחת הפרופיל ↗"); a.className = "meta"; a.onclick = (e) => e.stopPropagation(); mid.append(a); }
@@ -479,7 +480,8 @@
       cb.onchange = () => {
         if (cb.checked && countOn(c.platform) >= CAPS[c.platform]) {
           cb.checked = false;
-          $("errC").textContent = c.platform === "instagram" ? "אפשר לסמן עד 2 חשבונות אינסטגרם" : "אפשר לסמן חשבון פייסבוק אחד";
+          $("errC").textContent = { instagram: "אפשר לסמן עד 2 חשבונות אינסטגרם", facebook: "אפשר לסמן חשבון פייסבוק אחד",
+                                    linkedin: "אפשר לסמן פרופיל לינקדאין אחד" }[c.platform];
           return;
         }
         $("errC").textContent = "";
@@ -553,7 +555,7 @@
 
   // ---- "what we found, source by source"
   const VIA = { phone: "נמצא לפי מספר הטלפון", email: "נמצא לפי המייל", username: "נמצא לפי שם המשתמש", name: "נמצא לפי השם בלבד (ייתכן שזה מישהו אחר)" };
-  const DET_TITLE = { google: "🔎 גוגל", instagram: "📷 אינסטגרם", facebook: "👤 פייסבוק", photos: "🖼️ איפה עוד מופיעה תמונת הפרופיל שלך" };
+  const DET_TITLE = { google: "🔎 גוגל", instagram: "📷 אינסטגרם", facebook: "👤 פייסבוק", photos: "🖼️ איפה עוד מופיעה תמונת הפרופיל שלך", linkedin: "💼 לינקדאין" };
   function itemLink(url, text) { return safeUrl(url) ? link(url, text || url) : el("span", null, text || ""); }
   function renderDetails(o) {
     const items = o.items || [];
@@ -595,6 +597,21 @@
         const d = el("div", "item"); d.append(itemLink(p.url, [p.date, p.place && "📍 " + p.place].filter(Boolean).join(" · ") || "פוסט"));
         if (p.caption) d.append(el("div", "sub2", p.caption));
         if (p.tagged) d.append(el("div", "sub2", "מתויגים: " + p.tagged));
+        box.append(d);
+      }
+    } else if (o.source === "linkedin") {
+      for (const i of items.filter((x) => x.kind === "profile")) {
+        const d = el("div", "item");
+        d.append(itemLink(i.url, i.name || i.url));
+        if (i.headline) d.append(el("div", null, "💼 " + i.headline));
+        if (i.snippet) d.append(el("div", "sub2", i.snippet));
+        box.append(d);
+      }
+      const ments = items.filter((x) => x.kind === "mention");
+      if (ments.length) box.append(el("h4", null, `דפים שמזכירים את הפרופיל (${ments.length})`));
+      for (const m of ments) {
+        const d = el("div", "item"); d.append(itemLink(m.url, m.title || m.url));
+        if (m.snippet) d.append(el("div", "sub2", m.snippet));
         box.append(d);
       }
     } else if (o.source === "photos") {
