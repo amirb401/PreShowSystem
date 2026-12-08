@@ -7,10 +7,10 @@ from tests.helpers import ev
 from tests.test_pipeline import make_sources, fake_analyzer, collect, INP
 
 
-def test_settings_read_provider(monkeypatch):
-    monkeypatch.setattr(config, "load_dotenv", lambda: None)
-    monkeypatch.setenv("AI_PROVIDER", "Gemini")
-    monkeypatch.setenv("GEMINI_API_KEY", "g")
+def test_settings_read_provider(monkeypatch, tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("AI_PROVIDER=Gemini\nGEMINI_API_KEY=g\n", encoding="utf-8")
+    monkeypatch.setattr(config, "_env_path", lambda: str(env))
     monkeypatch.delenv("GEMINI_MODEL", raising=False)
     config.get_settings.cache_clear()
     s = config.get_settings()
@@ -73,7 +73,7 @@ async def test_gemini_call_config(monkeypatch):
             return gen()
 
     class FakeClient:
-        def __init__(self, api_key):
+        def __init__(self, **kw):
             self.aio = type("A", (), {"models": FakeModels()})()
     monkeypatch.setattr(analyze.genai, "Client", FakeClient)
     s = Settings(ai_provider="gemini", gemini_api_key="g")

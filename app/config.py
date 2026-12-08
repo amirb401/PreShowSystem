@@ -6,11 +6,15 @@ import os
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, find_dotenv, load_dotenv
 
 PROVIDERS = {"anthropic", "gemini"}
 USER_KEY_FIELDS = ("anthropic_api_key", "gemini_api_key", "serpapi_api_key", "apify_token", "hibp_api_key")
 MAX_KEY_LEN = 300
+# AI settings come only from the .env file when one exists (a work shell may hold a proxy URL/keys);
+# os.environ is used only when there is no .env (Render).
+AI_VARS = ("AI_PROVIDER", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "ANTHROPIC_BASE_URL",
+           "GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_BASE_URL")
 
 
 @dataclass
@@ -22,8 +26,10 @@ class Settings:
     ai_provider: str = "anthropic"
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-5-5"
+    anthropic_base_url: str = "https://api.anthropic.com"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/"
     serpapi_api_key: str = ""
     apify_token: str = ""
     hibp_api_key: str = ""
@@ -59,11 +65,26 @@ def request_settings(base: Settings, keys) -> Settings:
     return replace(base, **clean)
 
 
+def _flag(name: str, default: bool = True) -> bool:
+    v = os.getenv(name)
+    if v is None or not v.strip():
+        return default
+    return v.strip().lower() not in ("0", "false", "no", "off")
+
+
+def _env_path() -> str:
+    return find_dotenv(usecwd=True)
+
+
 @lru_cache
 def get_settings() -> Settings:
-    load_dotenv()
+    path = _env_path()
+    if path:
+        load_dotenv(path, override=True)
+    file_vals = dotenv_values(path) if path else None
     e = lambda k, d="": os.getenv(k, d).strip()
-    provider = e("AI_PROVIDER").lower()
+    ai = lambda k: ((file_vals.get(k) or "") if file_vals is not None else os.getenv(k, "")).strip()
+    provider = ai("AI_PROVIDER").lower()
     codes = _parse_codes(e("ACCESS_CODES"))
     if e("TEST_MODE_CODE"):
         codes.setdefault(e("TEST_MODE_CODE"), "owner")
@@ -73,10 +94,12 @@ def get_settings() -> Settings:
         access_codes=codes,
         allow_server_keys=e("ALLOW_SERVER_KEYS").lower() in ("1", "true", "yes"),
         ai_provider=provider if provider in PROVIDERS else "anthropic",
-        anthropic_api_key=e("ANTHROPIC_API_KEY"),
-        anthropic_model=e("ANTHROPIC_MODEL") or "claude-sonnet-5-5",
-        gemini_api_key=e("GEMINI_API_KEY"),
-        gemini_model=e("GEMINI_MODEL") or "gemini-3.5-flash",
+        anthropic_api_key=ai("ANTHROPIC_API_KEY"),
+        anthropic_model=ai("ANTHROPIC_MODEL") or "claude-sonnet-5-5",
+        anthropic_base_url=ai("ANTHROPIC_BASE_URL") or Settings.anthropic_base_url,
+        gemini_api_key=ai("GEMINI_API_KEY"),
+        gemini_model=ai("GEMINI_MODEL") or "gemini-3.5-flash",
+        gemini_base_url=ai("GEMINI_BASE_URL") or Settings.gemini_base_url,
         serpapi_api_key=e("SERPAPI_API_KEY"),
         apify_token=e("APIFY_TOKEN"),
         hibp_api_key=e("HIBP_API_KEY"),

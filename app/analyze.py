@@ -59,7 +59,7 @@ def clean_line(line: str, store: EvidenceStore) -> dict | None:
 
 
 async def _text_stream(settings: Settings, content: list[dict]) -> AsyncIterator[str]:
-    client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key or None)
+    client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, base_url=settings.anthropic_base_url)
     async with client.beta.messages.stream(
         model=settings.anthropic_model,
         max_tokens=8000,
@@ -85,7 +85,10 @@ def to_gemini_parts(content: list[dict]) -> list:
 
 
 async def _gemini_text_stream(settings: Settings, content: list[dict]) -> AsyncIterator[str]:
-    client = genai.Client(api_key=settings.gemini_api_key)
+    client = genai.Client(
+        api_key=settings.gemini_api_key, vertexai=False,
+        http_options=gtypes.HttpOptions(base_url=settings.gemini_base_url),
+    )
     stream = await client.aio.models.generate_content_stream(
         model=settings.gemini_model,
         contents=[gtypes.Content(role="user", parts=to_gemini_parts(content))],

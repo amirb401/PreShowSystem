@@ -8,10 +8,10 @@ from app import config, main
 from app.config import Settings, request_settings
 
 
-def test_access_codes_parse(monkeypatch):
-    monkeypatch.setattr(config, "load_dotenv", lambda: None)
-    monkeypatch.setenv("ACCESS_CODES", " amir:1234 , dana:abcd ,bad, :x")
-    monkeypatch.setenv("TEST_MODE_CODE", "old")
+def test_access_codes_parse(monkeypatch, tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("ACCESS_CODES= amir:1234 , dana:abcd ,bad, :x\nTEST_MODE_CODE=old\n", encoding="utf-8")
+    monkeypatch.setattr(config, "_env_path", lambda: str(env))
     monkeypatch.delenv("ALLOW_SERVER_KEYS", raising=False)
     config.get_settings.cache_clear()
     s = config.get_settings()
