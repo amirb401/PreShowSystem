@@ -22,7 +22,7 @@ from .session import sign_token, verify_token
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("app")
 # These libraries log full request URLs, which contain the email/username being scanned. Keep them quiet.
-for _noisy in ("httpx", "httpcore", "anthropic"):
+for _noisy in ("httpx", "httpcore", "anthropic", "google_genai"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 MAX_IMAGES = 8
@@ -35,6 +35,9 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 SECURITY_HEADERS = [(b"x-frame-options", b"DENY"), (b"referrer-policy", b"no-referrer"),
                     (b"x-content-type-options", b"nosniff"), (b"cache-control", b"no-store")]
+
+
+MAX_BODY_BYTES = 2_000_000
 
 
 class SecurityHeaders:
@@ -53,6 +56,14 @@ class SecurityHeaders:
                 names = {k for k, _ in SECURITY_HEADERS}
                 message["headers"] = [h for h in message.get("headers", []) if h[0].lower() not in names] + SECURITY_HEADERS
             await send(message)
+        raw = dict(scope.get("headers", [])).get(b"content-length")
+        if raw is not None:
+            try:
+                too_big = int(raw) > MAX_BODY_BYTES
+            except ValueError:
+                too_big = True
+            if too_big:
+                return await err("הבקשה גדולה מדי", 413)(scope, receive, send_with_headers)
         await self.app(scope, receive, send_with_headers)
 
 

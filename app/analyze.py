@@ -58,8 +58,14 @@ def clean_line(line: str, store: EvidenceStore) -> dict | None:
     return None
 
 
+def anthropic_client(settings: Settings) -> anthropic.AsyncAnthropic:
+    # Explicit credentials make the SDK skip its env lookup; "" (not None) keeps ANTHROPIC_AUTH_TOKEN
+    # from being picked up when no API key is set (an explicit None still falls back to the env).
+    return anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key or "", auth_token=None, base_url=settings.anthropic_base_url)
+
+
 async def _text_stream(settings: Settings, content: list[dict]) -> AsyncIterator[str]:
-    client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, base_url=settings.anthropic_base_url)
+    client = anthropic_client(settings)
     async with client.beta.messages.stream(
         model=settings.anthropic_model,
         max_tokens=8000,

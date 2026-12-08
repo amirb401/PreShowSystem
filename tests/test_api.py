@@ -1,4 +1,6 @@
 import json
+import logging
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -108,3 +110,23 @@ def test_analyze_passes_confirmed(client):
     r = client.post("/api/analyze", json={"images": [], "confirmed": ["https://www.instagram.com/dana.levi/"]},
                     headers={"authorization": f"Bearer {token(client)}"})
     assert r.status_code == 200 and client.seen["confirmed"] == ["https://www.instagram.com/dana.levi/"]
+
+
+def test_large_body_rejected(client):
+    r = client.post("/api/analyze", content=b"x", headers={"content-length": str(main.MAX_BODY_BYTES + 1)})
+    assert r.status_code == 413 and r.headers["cache-control"] == "no-store" and r.headers["x-frame-options"] == "DENY"
+
+
+def test_garbage_content_length_rejected(client):
+    assert client.post("/api/login", content=b"x", headers={"content-length": "abc"}).status_code == 413
+
+
+def test_normal_body_passes(client): assert client.post("/api/login", json={"code": "pw"}).status_code == 200
+
+
+def test_google_genai_logger_quiet(): assert logging.getLogger("google_genai").level == logging.WARNING
+
+
+def test_requirements_split():
+    run = Path("requirements.txt").read_text(); dev = Path("requirements-dev.txt").read_text()
+    assert "pytest" not in run and "anyio==4.16.0" in run and "tzdata==2026.6" in run and "-r requirements.txt" in dev

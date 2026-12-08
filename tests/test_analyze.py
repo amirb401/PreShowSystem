@@ -61,3 +61,12 @@ def test_portrait_prompt_rules():
 def test_photos_labeled_in_content():
     blocks = build_user_content(EvidenceStore(), [], ScanInput(name="Dana"), photos=[{"media_type": "image/jpeg", "data": "AA", "label": "תמונת פרופיל"}])
     assert blocks[0]["type"] == "text" and "[P1]" in blocks[0]["text"] and blocks[1]["type"] == "image"
+
+
+@pytest.mark.parametrize("key", ["", "k"])
+def test_anthropic_client_ignores_auth_token_env(monkeypatch, key):
+    from app.analyze import anthropic_client
+    from app.config import Settings
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "leaked-token")
+    c = anthropic_client(Settings(anthropic_api_key=key))
+    assert c.auth_token is None

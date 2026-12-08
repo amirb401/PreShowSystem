@@ -83,7 +83,7 @@ async def test_anthropic_client_pinned(monkeypatch):
     with pytest.raises(RuntimeError):
         async for _ in analyze._text_stream(Settings(anthropic_api_key="k"), []):
             pass
-    assert captured == {"api_key": "k", "base_url": "https://api.anthropic.com"}
+    assert captured == {"api_key": "k", "auth_token": None, "base_url": "https://api.anthropic.com"}
 
 
 async def test_gemini_client_pinned_not_vertex(monkeypatch):
