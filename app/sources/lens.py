@@ -49,6 +49,6 @@ async def run(photos: list[str], settings: Settings, client: httpx.AsyncClient) 
             found.append({"title": str(m.get("title") or "")[:200], "url": link, "source": str(m.get("source") or host)[:80],
                           "thumbnail": str(m.get("thumbnail") or "")})
     found = found[:MAX_MATCHES]
-    evidence = [Evidence(source="photos", title=f["title"], url=f["url"], via="provided",
+    evidence = [Evidence(source="photos", title=f["title"], url=f["url"], via="photo_match",
                          text=f"The user's profile photo appears on {f['source']}: {f['title']}") for f in found]
     return SourceResult(key="photos", state="done", evidence=evidence, count=len(found), extra={"matches": found})

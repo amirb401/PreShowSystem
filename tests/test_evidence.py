@@ -45,3 +45,41 @@ def test_linkedin_profile_handle():
     assert profile_handle("https://www.linkedin.com/company/wix", "linkedin") is None
     assert profile_handle("https://www.linkedin.com/posts/dana_x", "linkedin") is None
     assert profile_handle("https://example.com/in/dana", "linkedin") is None
+
+
+def test_new_prefixes():
+    s = EvidenceStore(); s.add([ev("phone", ""), ev("gravatar", "https://g/1"), ev("wayback", "https://w/1"), ev("google_account", "")])
+    assert [e.id for e in s.all()] == ["N1", "V1", "W1", "H1"]
+
+
+def test_likely_you_or_merge():
+    s = EvidenceStore(); s.add([ev("accounts", "https://x.com/a", via="username", meta={"likely_you": True})])
+    s.add([ev("accounts", "https://x.com/a", via="username", meta={"likely_you": False})])
+    assert s.all()[0].meta["likely_you"] is True
+    s.add([ev("accounts", "https://x.com/b", via="username", meta={"likely_you": False})])
+    s.add([ev("accounts", "https://x.com/b", via="username", meta={"likely_you": True})])
+    assert s.all()[1].meta["likely_you"] is True
+
+
+def test_has_strong_url():
+    s = EvidenceStore()
+    s.add([ev("instagram", "https://www.instagram.com/me/", via="provided"),
+           ev("photos", "https://www.facebook.com/someone.else", via="photo_match"),
+           ev("linkedin", "https://wix.com/team", via="mention"),
+           ev("accounts", "https://github.com/other", via="derived"),
+           ev("google", "https://instagram.com/stranger", via="name")])
+    assert s.has_strong_url("https://instagram.com/me") is True
+    for u in ("https://facebook.com/someone.else/", "https://wix.com/team", "https://github.com/other",
+              "https://instagram.com/stranger", "https://unknown.com/x", ""):
+        assert s.has_strong_url(u) is False
+
+
+def test_weak_vias_never_upgrade_or_become_candidates():
+    s = EvidenceStore()
+    s.add([ev("photos", "https://www.facebook.com/someone.else", via="photo_match"),
+           ev("linkedin", "https://www.instagram.com/other_person/", via="mention"),
+           ev("accounts", "https://www.instagram.com/derived_hit/", via="derived")])
+    assert social_candidates(s, "facebook", []) == [] and social_candidates(s, "instagram", []) == []
+    s.add([ev("instagram", "https://www.instagram.com/me/", via="provided")])
+    s.add([ev("photos", "https://www.instagram.com/me/", via="photo_match")])
+    assert s.has_strong_url("https://www.instagram.com/me/")  # a weak hit never downgrades a strong one

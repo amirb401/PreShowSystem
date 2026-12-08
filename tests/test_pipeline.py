@@ -330,3 +330,42 @@ async def test_confirmed_linkedin_scraped(settings):
     assert calls["linkedin"][0]["urls"] == ["https://il.linkedin.com/in/a"]
     d = next(e for e in evs if e["type"] == "details" and e["source"] == "linkedin")
     assert d["items"][0] == {"kind": "profile", "url": "https://il.linkedin.com/in/a", "name": "Dana", "headline": "PM - Wix", "snippet": "s"}
+
+
+async def test_lens_and_mention_urls_never_scraped(settings):
+    photos = SourceResult("photos", "done", [ev("photos", "https://www.facebook.com/someone.else", via="photo_match")], 1, extra={"matches": []})
+    li = SourceResult("linkedin", "done", [ev("linkedin", "https://www.instagram.com/other_person/", via="mention")], 1, extra={"profile": None, "mentions": []})
+    own = SourceResult("instagram", "done", [ev("instagram", "https://www.instagram.com/dl/", via="provided",
+                                                meta={"kind": "profile", "pic": "https://a.cdninstagram.com/dl.jpg"})], 1,
+                       extra={"places": [], "private": []})
+    srcs, calls = make_sources(instagram={"result": own}, photos={"result": photos}, linkedin={"result": li})
+    await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer,
+                                    confirmed=["https://il.linkedin.com/in/dana"]))
+    assert "linkedin" in calls and "photos" in calls  # both stages ran
+    assert all("someone.else" not in u for c in calls.get("facebook", []) for u in c["urls"])
+    assert all("other_person" not in u for c in calls.get("instagram", []) for u in c["urls"])
+
+
+async def test_own_account_consumers_ignore_third_party_pages(monkeypatch):
+    """birthday, portrait photos and phone exposure read only the user's own Instagram/Facebook evidence."""
+    from app.birthday import detect_birthday
+    from app.evidence import EvidenceStore
+    from app.phone_checks import text_exposure
+    fetched = []
+
+    async def fake_fetch(url, client, max_bytes=0):
+        fetched.append(url)
+        return "data:image/jpeg;base64,QUJD"
+    monkeypatch.setattr(pipeline, "fetch_image", fake_fetch)
+    bday = {"kind": "post", "date": "2025-03-14", "caption": "happy birthday to me! 🎂", "pic": "https://x/p.jpg",
+            "image": "https://x/i.jpg"}
+    store = EvidenceStore()
+    store.add([ev("photos", "https://acme.com/team", via="photo_match", text="call 050-7654321", meta=dict(bday)),
+               ev("linkedin", "https://wix.com/team", via="mention", text="call 050-7654321", meta=dict(bday))])
+    assert detect_birthday(store) is None and text_exposure(store, "+972501234567") == []
+    assert await pipeline.portrait_photos(store, None) == [] and fetched == []
+    # the user's own confirmed account still feeds all three
+    store.add([ev("instagram", "https://www.instagram.com/p/me1/", via="provided", text="call 050-7654321", meta=dict(bday))])
+    assert detect_birthday(store)["urls"] == ["https://www.instagram.com/p/me1/"]
+    assert [i["kind"] for i in text_exposure(store, "+972501234567")] == ["own_profile"]
+    assert len(await pipeline.portrait_photos(store, None)) == 1

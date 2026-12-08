@@ -39,7 +39,7 @@ def clean_line(line: str, store: EvidenceStore) -> dict | None:
             "type": "fact",
             "category": o.get("category") if o.get("category") in CATEGORIES else "other",
             "text": _s(o.get("text"), 300),
-            "source": re.sub(r"^\[?[GAEBIFS]\d+\]?\s*[–\-:]?\s*", "", _s(o.get("source"), 200)),
+            "source": re.sub(r"^\[?[A-Z]\d+\]?\s*[–\-:]?\s*", "", _s(o.get("source"), 200), flags=re.I),
             "url": ev.url if ev else "",
             "risk": o.get("risk") if o.get("risk") in LEVELS else "medium",
             "confidence": "low" if o.get("confidence") == "low" else "high",

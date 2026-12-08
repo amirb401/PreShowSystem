@@ -32,7 +32,9 @@ async def test_linkedin_collects_profile_and_mentions(respx_mock, settings, clie
     assert r.extra["profile"] == {"url": URL, "name": "Dana Levi", "headline": "Product Manager - Wix",
                                   "snippet": "Experience: Wix, Fiverr · Education: Tel Aviv University · Tel Aviv"}
     assert [m["url"] for m in r.extra["mentions"]] == ["https://wix.com/team", "https://www.linkedin.com/posts/dana_abc"]
-    assert all(e.source == "linkedin" and e.via == "provided" for e in r.evidence) and r.count == 3
+    assert all(e.source == "linkedin" for e in r.evidence) and r.count == 3
+    assert [(e.url, e.via) for e in r.evidence] == [(URL, "provided"), ("https://wix.com/team", "mention"),
+                                                    ("https://www.linkedin.com/posts/dana_abc", "mention")]
 
 
 async def test_linkedin_skip(client):

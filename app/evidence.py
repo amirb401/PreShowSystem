@@ -3,9 +3,13 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 PREFIX = {"google": "G", "accounts": "A", "email": "E", "breaches": "B",
-          "instagram": "I", "facebook": "F", "screenshot": "S", "photos": "R", "linkedin": "L"}
+          "instagram": "I", "facebook": "F", "screenshot": "S", "photos": "R", "linkedin": "L",
+          "phone": "N", "gravatar": "V", "wayback": "W", "google_account": "H"}
 STRONG_VIA = {"phone", "email", "username", "provided"}
-_VIA_RANK = {"name": 0, "screenshot": 0, "username": 1, "email": 2, "phone": 2, "provided": 3}
+# Weak vias: "derived" (Maigret recursive hit), "photo_match" (Lens match), "mention" (page mentioning the user).
+# These are third-party pages: never strong, so never scrape or archive targets.
+_VIA_RANK = {"name": 0, "screenshot": 0, "derived": 0, "photo_match": 0, "mention": 0,
+             "username": 1, "email": 2, "phone": 2, "provided": 3}
 
 _DOMAINS = {"instagram": ("instagram.com",), "facebook": ("facebook.com", "fb.com")}
 _NON_PROFILE = {"instagram": {"p", "reel", "reels", "explore", "stories", "tv", "accounts", "about", "legal"},
@@ -50,7 +54,10 @@ class EvidenceStore:
                     old.via = e.via
                 if e.text and e.text not in old.text:  # keep richer content (e.g. Instagram bio after a Google hit)
                     old.text = f"{old.text} | {e.text}" if old.text else e.text
+                likely = bool(old.meta.get("likely_you") or e.meta.get("likely_you"))
                 old.meta = {**old.meta, **e.meta}
+                if "likely_you" in old.meta:
+                    old.meta["likely_you"] = likely
                 continue
             prefix = PREFIX[e.source]
             self._counters[prefix] = self._counters.get(prefix, 0) + 1
@@ -67,6 +74,10 @@ class EvidenceStore:
 
     def all(self) -> list[Evidence]:
         return list(self._items)
+
+    def has_strong_url(self, url: str) -> bool:
+        item = self._by_url.get(norm_url(url)) if url else None
+        return item is not None and item.via in STRONG_VIA
 
 
 def profile_handle(url: str, platform: str) -> str | None:

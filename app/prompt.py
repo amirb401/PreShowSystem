@@ -55,7 +55,9 @@ SYSTEM_PROMPT = """אתה חוקר פרטיות שכותב כמו מנטליסט
 אם אין כמעט מידע, החזר מעט ממצאים או אפס וציון נמוך. זה גם בסדר."""
 
 _VIA_HE = {"name": "השם", "phone": "מספר הטלפון", "email": "המייל", "username": "שם המשתמש",
-           "provided": "חשבון שהמשתמש מסר", "screenshot": "צילום מסך"}
+           "provided": "חשבון שהמשתמש מסר", "screenshot": "צילום מסך",
+           "derived": "שם משתמש שנמצא דרך חשבון אחר", "photo_match": "התאמת תמונה באתר אחר",
+           "mention": "דף שמזכיר את המשתמש"}
 _ORDER = ["google", "linkedin", "photos", "email", "breaches", "accounts", "instagram", "facebook"]
 
 

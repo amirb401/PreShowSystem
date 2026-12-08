@@ -48,6 +48,6 @@ async def run(urls: list[str], inp: ScanInput, settings: Settings, client: httpx
     if profile:
         evidence.append(Evidence(source="linkedin", title=f"LinkedIn: {profile['name']}", url=profile["url"], via="provided",
                                  text=f"headline: {profile['headline']} | {profile['snippet']}"))
-    evidence += [Evidence(source="linkedin", title=m["title"], url=m["url"], via="provided", text=m["snippet"]) for m in mentions]
+    evidence += [Evidence(source="linkedin", title=m["title"], url=m["url"], via="mention", text=m["snippet"]) for m in mentions]
     return SourceResult(key="linkedin", state="done", evidence=evidence, count=len(evidence),
                         extra={"profile": profile, "mentions": mentions})

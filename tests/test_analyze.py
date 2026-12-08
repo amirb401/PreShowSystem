@@ -70,3 +70,17 @@ def test_anthropic_client_ignores_auth_token_env(monkeypatch, key):
     monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "leaked-token")
     c = anthropic_client(Settings(anthropic_api_key=key))
     assert c.auth_token is None
+
+
+def test_source_prefix_stripped_any_letter():
+    assert clean_line('{"type":"fact","text":"t","source":"[V2] – Gravatar"}', EvidenceStore())["source"] == "Gravatar"
+    assert clean_line('{"type":"fact","text":"t","source":"h1: Google"}', EvidenceStore())["source"] == "Google"
+    assert clean_line('{"type":"fact","text":"t","source":"N1 - numint"}', EvidenceStore())["source"] == "numint"
+
+
+def test_new_vias_described_in_hebrew():
+    store = EvidenceStore()
+    store.add([ev("photos", "https://acme.com/team", via="photo_match"), ev("linkedin", "https://wix.com/team", via="mention"),
+               ev("accounts", "https://github.com/x", via="derived")])
+    text = "\n".join(b["text"] for b in build_user_content(store, [], ScanInput(name="Dana")) if b["type"] == "text")
+    assert "התאמת תמונה באתר אחר" in text and "דף שמזכיר את המשתמש" in text and "שם משתמש שנמצא דרך חשבון אחר" in text
