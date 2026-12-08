@@ -35,3 +35,17 @@ def test_names_list_dedupes():
     s = parse_scan_input({"name": "Dana Levi", "name_en": "dana levi", "consent": True})
     assert s.names() == ["Dana Levi"]
     assert parse_scan_input({"name": "דנה לוי", "name_en": "Dana Levi", "consent": True}).names() == ["דנה לוי", "Dana Levi"]
+
+
+def test_instagram_handle_parsed():
+    from app.inputs import normalize_handle
+    assert parse_scan_input({"consent": True, "instagram": "https://instagram.com/Dana.Levi/"}).instagram == "Dana.Levi"
+    assert parse_scan_input({"consent": True, "instagram": "@dana_l"}).instagram == "dana_l"
+    assert normalize_handle("@-bad") == "" and normalize_handle(None) == ""
+    with pytest.raises(ValueError):
+        parse_scan_input({"consent": True, "instagram": "@-bad"})
+
+
+def test_old_token_inp_loads_without_instagram():
+    from app.inputs import ScanInput
+    assert ScanInput(**{"name": "x", "usernames": []}).instagram == ""

@@ -67,6 +67,15 @@ DEFAULT_SOURCES: dict[str, Source] = {
 NOTHING_FOUND = "לא מצאנו עליך כמעט כלום. העלו צילומי מסך של הפרופילים כדי לקבל תמונה מלאה."
 
 
+def stage1_instagram(inp: ScanInput, conf_ig: list[str]) -> list[str]:
+    """Instagram URLs to scrape first. An exact handle overrides the picker and typed usernames."""
+    if inp.instagram:
+        return [f"https://www.instagram.com/{inp.instagram}/"]
+    typed = [f"https://www.instagram.com/{u}/" for u in inp.usernames]
+    typed_handles = {_handle(x) for x in typed}
+    return ([u for u in conf_ig if _handle(u) not in typed_handles] + typed)[:IG_CAP]
+
+
 def _handle(url: str) -> str:
     segs = [s for s in urlsplit(url).path.split("/") if s]
     return segs[0].lower() if segs else ""
@@ -211,9 +220,7 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
         try:
             # ---- Stage 1
             conf_ig, conf_fb = filter_confirmed(confirmed)
-            ig_urls = [f"https://www.instagram.com/{u}/" for u in inp.usernames]
-            ig_urls = [u for u in conf_ig if _handle(u) not in {_handle(x) for x in ig_urls}] + ig_urls
-            ig_urls = ig_urls[:IG_CAP]
+            ig_urls = stage1_instagram(inp, conf_ig)
             starts = [start(k) for k in ("google", "accounts", "email") + (("breaches",) if HIBP_ENABLED else ())]
             if ig_urls:
                 starts.append(start("instagram", urls=ig_urls, via={u: "provided" for u in ig_urls}))
@@ -229,7 +236,7 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             # ---- Stage 2: social accounts discovered through strong identifiers only
             scraped = {_handle(u) for u in ig_urls}
             more_ig = [u for u in social_candidates(store, "instagram", []) if _handle(u) not in scraped]
-            more_ig = more_ig[:max(0, IG_CAP - len(ig_urls))]
+            more_ig = [] if inp.instagram else more_ig[:max(0, IG_CAP - len(ig_urls))]
             fb = [] if conf_fb else social_candidates(store, "facebook", [])
             via_of = {e.url: e.via for e in store.all()}
             stage2 = []

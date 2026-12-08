@@ -16,6 +16,7 @@ class ScanInput:
     email: str | None = None
     usernames: list[str] = field(default_factory=list)
     name_en: str = ""
+    instagram: str = ""  # exact handle; when set it is the only Instagram account scraped
 
     def names(self) -> list[str]:
         """Every name version the user gave (Hebrew and/or English), without duplicates."""
@@ -24,6 +25,12 @@ class ScanInput:
             if n and n.lower() not in {o.lower() for o in out}:
                 out.append(n)
         return out
+
+
+def normalize_handle(raw) -> str:
+    """One Instagram handle from a handle, @handle or profile URL. "" when invalid."""
+    found = normalize_usernames([raw]) if raw else []
+    return found[0] if found else ""
 
 
 def normalize_usernames(raw) -> list[str]:
@@ -56,6 +63,8 @@ def parse_scan_input(body: dict) -> ScanInput:
         if not _EMAIL_RE.match(email) or len(email) > 254:
             raise ValueError("כתובת מייל לא תקינה")
     usernames = normalize_usernames(body.get("usernames") or "")
-    if len(name) < 2 and not name_en and not phone and not email and not usernames:
+    instagram = normalize_handle(body.get("instagram"))
+    if len(name) < 2 and not name_en and not phone and not email and not usernames and not instagram:
         raise ValueError("יש למלא לפחות פרט אחד: שם, טלפון, מייל או שם משתמש")
-    return ScanInput(name=name if len(name) >= 2 else "", phone=phone, email=email, usernames=usernames, name_en=name_en)
+    return ScanInput(name=name if len(name) >= 2 else "", phone=phone, email=email, usernames=usernames, name_en=name_en,
+                     instagram=instagram)

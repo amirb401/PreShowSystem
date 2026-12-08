@@ -178,6 +178,8 @@
     <input type="email" id="email" autocomplete="email" placeholder="name@example.com" dir="ltr" />
     <label class="f" for="usernames">שמות משתמש <small>(מופרדים בפסיק, עד 3, למשל שם המשתמש באינסטגרם)</small></label>
     <input type="text" id="usernames" autocomplete="off" placeholder="israel_i, israel.israeli" dir="ltr" />
+    <label class="f" for="instagram">שם המשתמש המדויק שלך באינסטגרם (לא חובה — אם תמלאו, רק החשבון הזה ייסרק)</label>
+    <input type="text" id="instagram" autocomplete="off" placeholder="israel_i" dir="ltr" />
     <label class="consent">
       <input type="checkbox" id="consent" />
       <span>אני מאשר/ת שהשם, הטלפון, המייל ושמות המשתמש שהזנתי, והפרופילים שאסמן, הם שלי, ושאני מבקש/ת לבדוק מידע ציבורי עליי בלבד. ידוע לי שהמידע נשלח לשירותי חיפוש ולניתוח AI ואינו נשמר באתר.</span>
@@ -407,7 +409,7 @@
   try { const saved = sessionStorage.getItem(CODE_KEY); if (saved) login(saved, true); } catch {}
 
   // ---- Step 1
-  const fields = ["name", "nameEn", "phone", "email", "usernames"];
+  const fields = ["name", "nameEn", "phone", "email", "usernames", "instagram"];
   const anyField = () => fields.some((id) => $(id).value.trim().length >= 2);
   const validate1 = () => { $("startBtn").disabled = !($("consent").checked && anyField()); };
   fields.forEach((id) => $(id).addEventListener("input", validate1));
@@ -426,7 +428,7 @@
         return;
       }
       state.token = (await res.json()).token;
-      state.who = [body.name, body.name_en, body.phone, body.email, body.usernames].filter(Boolean).join(" · ");
+      state.who = [body.name, body.name_en, body.phone, body.email, body.usernames, body.instagram].filter(Boolean).join(" · ");
       show("stepC");
       loadCandidates();
     } catch { $("err1").textContent = "אין חיבור לשרת. ודאו שהוא רץ ונסו שוב."; }
@@ -746,10 +748,13 @@
     else if (o.type === "error") $("err3").textContent = o.text;
   }
 
+  // an exact Instagram handle overrides picked Instagram profiles (the server enforces it too)
+  const confirmedForScan = () => [...state.confirmed].filter((u) => !($("instagram").value.trim() && /instagram\.com/i.test(u)));
+
   async function runScan() {
     show("step3"); resetReport();
     try {
-      const res = await post("/api/analyze", { images: [], confirmed: [...state.confirmed], keys: myKeys() }, state.token);
+      const res = await post("/api/analyze", { images: [], confirmed: confirmedForScan(), keys: myKeys() }, state.token);
       if (!res.ok) {
         $("err3").textContent = await readError(res);
         if (res.status === 401) setTimeout(() => show("step1"), 2500);

@@ -130,3 +130,9 @@ def test_google_genai_logger_quiet(): assert logging.getLogger("google_genai").l
 def test_requirements_split():
     run = Path("requirements.txt").read_text(); dev = Path("requirements-dev.txt").read_text()
     assert "pytest" not in run and "anyio==4.16.0" in run and "tzdata==2026.6" in run and "-r requirements.txt" in dev
+
+
+def test_instagram_handle_survives_token_into_scan(client):
+    tok = client.post("/api/start", json={**OK, "instagram": "@Dana.Real"}).json()["token"]
+    r = client.post("/api/analyze", json={"images": []}, headers={"authorization": f"Bearer {tok}"})
+    assert r.status_code == 200 and client.seen["inp"].instagram == "Dana.Real"

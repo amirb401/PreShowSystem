@@ -369,3 +369,19 @@ async def test_own_account_consumers_ignore_third_party_pages(monkeypatch):
     assert detect_birthday(store)["urls"] == ["https://www.instagram.com/p/me1/"]
     assert [i["kind"] for i in text_exposure(store, "+972501234567")] == ["own_profile"]
     assert len(await pipeline.portrait_photos(store, None)) == 1
+
+
+def test_stage1_instagram_exact_wins():
+    inp = ScanInput(usernames=["dl"], instagram="dana.real")
+    assert pipeline.stage1_instagram(inp, ["https://www.instagram.com/picked/"]) == ["https://www.instagram.com/dana.real/"]
+
+
+def test_stage1_instagram_without_exact_unchanged():
+    assert pipeline.stage1_instagram(ScanInput(usernames=["dl"]), ["https://www.instagram.com/picked/"]) ==         ["https://www.instagram.com/picked/", "https://www.instagram.com/dl/"]
+
+
+async def test_exact_handle_blocks_discovered_ig(settings):
+    srcs, calls = make_sources(google={"result": SourceResult("google", "done", [ev("google", "https://instagram.com/other", via="phone")], 1)})
+    inp = ScanInput(phone="+972501234567", instagram="dana.real")
+    await collect(pipeline.run_scan(inp, ["https://www.instagram.com/picked/"], settings, sources=srcs, analyzer=fake_analyzer))
+    assert [c["urls"] for c in calls["instagram"]] == [["https://www.instagram.com/dana.real/"]]
