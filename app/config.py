@@ -33,6 +33,9 @@ class Settings:
     serpapi_api_key: str = ""
     apify_token: str = ""
     hibp_api_key: str = ""
+    maigret_cmd: str = ""
+    numint_cmd: str = ""
+    ghunt_cmd: str = ""
 
     @property
     def ai_key(self) -> str:
@@ -103,4 +106,7 @@ def get_settings() -> Settings:
         serpapi_api_key=e("SERPAPI_API_KEY"),
         apify_token=e("APIFY_TOKEN"),
         hibp_api_key=e("HIBP_API_KEY"),
+        maigret_cmd=e("MAIGRET_CMD"),
+        numint_cmd=e("NUMINT_CMD"),
+        ghunt_cmd=e("GHUNT_CMD"),
     )

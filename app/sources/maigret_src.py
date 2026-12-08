@@ -1,15 +1,14 @@
 """Maigret: find accounts that use the same username across ~500 top sites.
 
-Runs Maigret as a subprocess (its CLI + JSON report is its stable interface). We use Popen in a
-thread instead of asyncio subprocesses so it works under any Windows event loop.
+Runs Maigret as a subprocess (its CLI + JSON report is its stable interface) through the shared
+tool runner (clean env, killed on timeout/cancel).
 """
 import asyncio
 import json
-import os
-import subprocess
 import sys
 from pathlib import Path
 
+from .. import tools
 from ..config import Settings
 from ..evidence import Evidence
 from ..inputs import ScanInput
@@ -18,19 +17,6 @@ from .base import SkipSource, SourceResult
 
 TOP_SITES = 300  # 500 sites could exceed the 110 s source deadline for very active usernames
 FIELD_KEYS = ("fullname", "bio", "location", "links")
-
-
-async def _run_maigret(username: str, out_dir: Path, timeout: float) -> None:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    cmd = [sys.executable, "-m", "maigret", username, "--json", "simple", "--top-sites", str(TOP_SITES),
-           "--timeout", "7", "--no-progressbar", "--no-color", "--folderoutput", str(out_dir)]
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
-    try:
-        await asyncio.to_thread(proc.wait, timeout)
-    except BaseException:  # timeout, cancellation: never leave the child running
-        proc.kill()
-        raise
 
 
 def parse_report(data: dict, username: str) -> list[dict]:
@@ -52,10 +38,14 @@ def parse_report(data: dict, username: str) -> list[dict]:
 async def run(inp: ScanInput, settings: Settings, tmp_dir: Path, timeout: float = 115) -> SourceResult:
     if not inp.usernames:
         raise SkipSource("לא הוזן שם משתמש")
+    cmd = tools.resolve_cmd(settings.maigret_cmd, "maigret") or [sys.executable, "-m", "maigret"]
 
     async def one(u: str) -> list[dict]:
         d = Path(tmp_dir) / "maigret" / u
-        await _run_maigret(u, d, timeout)
+        d.mkdir(parents=True, exist_ok=True)
+        argv = [*cmd, u, "--json", "simple", "--top-sites", str(TOP_SITES), "--timeout", "7",
+                "--no-progressbar", "--no-color", "--folderoutput", str(d)]
+        await tools.run_tool(argv, timeout)
         f = d / f"report_{u}_simple.json"
         if not f.exists():
             return []

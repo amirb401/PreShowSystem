@@ -102,3 +102,11 @@ async def test_gemini_client_pinned_not_vertex(monkeypatch):
             pass
     assert kw["vertexai"] is False and kw["api_key"] == "g"
     assert kw["http_options"].base_url == "https://generativelanguage.googleapis.com/"
+
+
+def test_tool_cmds_from_env(monkeypatch, tmp_path):
+    p = write_env(tmp_path, "")
+    for k, v in {"MAIGRET_CMD": "C:/t/maigret.exe", "NUMINT_CMD": " numint ", "GHUNT_CMD": ""}.items():
+        monkeypatch.setenv(k, v)
+    s = load(monkeypatch, p)
+    assert (s.maigret_cmd, s.numint_cmd, s.ghunt_cmd) == ("C:/t/maigret.exe", "numint", "")
