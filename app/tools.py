@@ -14,9 +14,10 @@ import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-_ENV_KEEP = ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE",
+_ENV_KEEP = ("PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE",
              "HOMEPATH", "APPDATA", "LOCALAPPDATA", "HOME", "LANG", "LC_ALL", "TMPDIR")
 _SECRET_WORDS = ("KEY", "TOKEN", "SECRET", "PASSWORD")
+_IS_NT = os.name == "nt"
 
 
 def clean_env() -> dict[str, str]:
@@ -27,7 +28,7 @@ def clean_env() -> dict[str, str]:
 
 
 def _local_path(name: str) -> Path:
-    if os.name == "nt":
+    if _IS_NT:
         return REPO_ROOT / "tools" / name / "Scripts" / f"{name}.exe"
     return REPO_ROOT / "tools" / name / "bin" / name
 
@@ -48,10 +49,11 @@ def resolve_cmd(configured: str, name: str) -> list[str] | None:
 
 
 def _kill_tree(proc: subprocess.Popen) -> None:
-    if os.name == "nt":
+    if _IS_NT:
+        taskkill = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "taskkill.exe")
         try:
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+            subprocess.run([taskkill, "/F", "/T", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=clean_env(), timeout=10)
         except (OSError, subprocess.SubprocessError):
             pass
     else:
@@ -65,23 +67,28 @@ def _kill_tree(proc: subprocess.Popen) -> None:
         pass
 
 
+async def _cleanup(proc: subprocess.Popen, reap) -> None:
+    """Kill the tree and reap it off the event loop; bounded so a stray descendant can't hang us."""
+    await asyncio.to_thread(_kill_tree, proc)
+    try:
+        await asyncio.to_thread(reap)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 async def run_tool(argv: list[str], timeout_s: float, cwd: Path | None = None) -> tuple[int, str, str]:
     proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            env=clean_env(), cwd=str(cwd) if cwd else None, start_new_session=os.name != "nt")
+                            env=clean_env(), cwd=str(cwd) if cwd else None, start_new_session=not _IS_NT)
     try:
         out, err = await asyncio.to_thread(proc.communicate, None, timeout_s)
     except subprocess.TimeoutExpired:
-        _kill_tree(proc)
-        await asyncio.to_thread(proc.communicate)
+        # shield: a cancellation arriving during cleanup must not skip the kill
+        await asyncio.shield(_cleanup(proc, lambda: proc.communicate(timeout=5)))
         raise asyncio.TimeoutError from None
     except BaseException:  # cancellation: never leave the child running
-        _kill_tree(proc)
-        try:
-            proc.wait(5)
-        except subprocess.TimeoutExpired:
-            pass
+        await asyncio.shield(_cleanup(proc, lambda: proc.wait(5)))
         raise
-    return proc.returncode or 0, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+    return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
 
 def extract_json(text: str) -> dict | list:
