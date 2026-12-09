@@ -111,7 +111,8 @@ async def run(inp: ScanInput, settings: Settings, tmp_dir: Path, timeout: float 
                 owner = a["username"]
                 derived = owner.lower() not in typed
                 fullname = a["fields"].get("fullname", "")
-                likely = name_matches(fullname, names)
+                # A derived hit belongs to someone else's username: never likely_you, only the fuzzy badge.
+                likely = not derived and name_matches(fullname, names)
                 badge = likely or max((name_score(n, fullname) for n in names), default=0.0) >= BADGE_SCORE
                 meta = {"site": a["site"], "certain": False, "likely_you": likely, "tags": a["tags"], "fields": a["fields"]}
                 acct = {"site": a["site"], "url": a["url"], "certain": False, "likely_you": likely, "badge": badge,

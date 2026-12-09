@@ -58,6 +58,8 @@ class EvidenceStore:
                 old.meta = {**old.meta, **e.meta}
                 if "likely_you" in old.meta:
                     old.meta["likely_you"] = likely
+                if _VIA_RANK.get(old.via, 0) > _VIA_RANK["derived"]:  # now a strong item, not "via username X"
+                    old.meta.pop("via_username", None)
                 continue
             prefix = PREFIX[e.source]
             self._counters[prefix] = self._counters.get(prefix, 0) + 1

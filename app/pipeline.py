@@ -32,6 +32,7 @@ HIBP_ENABLED = False  # Have I Been Pwned is switched off for now; flip to True 
 FB_CAP = 1
 
 
+_CONFIRMED_VIA = {"phone", "email", "provided"}
 _URL_RE = re.compile(r"https?://[^\s'\"\]\[,]+")
 
 
@@ -42,7 +43,11 @@ def _links(value) -> list[str]:
 
 def accounts_items(accounts: list[dict], store: EvidenceStore) -> list[dict]:
     """The accounts list for the page: one entry per URL (or site when there is no URL). An account that
-    links to a URL we already tie to the user through a strong identifier is marked likely_you."""
+    links to one of the user's confirmed accounts is marked likely_you. Confirmed means found by phone or
+    email, or confirmed/typed as the user's own; never a Maigret hit (a namesake can cross-link his own
+    profiles), and a derived hit (someone else's username) is never marked."""
+    confirmed = {norm_url(e.url) for e in store.all()
+                 if e.url and e.source != "accounts" and e.via in _CONFIRMED_VIA}
     out: dict[str, dict] = {}
     for a in accounts:
         key = norm_url(a.get("url", "")) or "site:" + str(a.get("site", "")).lower()
@@ -55,10 +60,12 @@ def accounts_items(accounts: list[dict], store: EvidenceStore) -> list[dict]:
                     item[flag] = True
         own = norm_url(item.get("url", ""))
         links = _links((a.get("fields") or {}).get("links"))
-        if not item.get("likely_you") and any(norm_url(u) != own and store.has_strong_url(u) for u in links):
+        if item.get("likely_you") or item.get("via_username"):
+            continue
+        if any(norm_url(u) != own and norm_url(u) in confirmed for u in links):
             item["likely_you"] = item["badge"] = True
             for e in store.all():
-                if own and norm_url(e.url) == own:
+                if own and norm_url(e.url) == own and e.via != "derived":
                     e.meta["likely_you"] = True
     return list(out.values())
 

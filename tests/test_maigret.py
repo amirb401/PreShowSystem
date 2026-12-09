@@ -81,7 +81,7 @@ async def test_maigret_likely_you_and_derived(fake_tool, tmp_path, settings):
     assert gh["via_username"] == "dana_levi" and gh["fields"]["location"] == "Tel Aviv"
     assert {e.via for e in r.evidence if e.url == "https://gitlab.com/dlevi88"} == {"username"}
     ev_gh = next(e for e in r.evidence if e.url == "https://github.com/dana_levi")
-    assert ev_gh.meta["likely_you"] is True and ev_gh.meta["tags"] == ["coding"] and ev_gh.meta["fields"]["bio"] == "Developer"
+    assert ev_gh.meta["tags"] == ["coding"] and ev_gh.meta["fields"]["bio"] == "Developer"
     argv = fake_tool[0]["argv"]
     assert argv[:2] == ["fake-maigret", "dlevi88"] and "--top-sites" in argv and "300" in argv
     assert argv[argv.index("--timeout") + 1] == "7"
@@ -231,3 +231,11 @@ async def test_maigret_uses_configured_cmd(fake_tool, monkeypatch, tmp_path, set
     settings.maigret_cmd = "C:/x/mg.exe"
     await maigret_src.run(inp(usernames=["dl"]), settings, tmp_path, timeout=5)
     assert calls == [("C:/x/mg.exe", "maigret")] and fake_tool[0]["argv"][:2] == ["mg.exe", "dl"]
+
+
+async def test_maigret_derived_never_likely_you(fake_tool, tmp_path, settings):
+    """A derived hit is a result of someone else's username: never likely_you, even when the name matches."""
+    r = await maigret_src.run(ScanInput(name="Dana Levi", usernames=["dlevi88"]), settings, tmp_path)
+    gh = next(a for a in r.extra["accounts"] if a["site"] == "GitHub")
+    assert gh["via_username"] == "dana_levi" and gh["likely_you"] is False and gh["badge"] is True
+    assert all(e.meta["likely_you"] is False for e in r.evidence if e.via == "derived")

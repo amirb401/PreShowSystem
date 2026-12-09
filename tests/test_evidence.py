@@ -83,3 +83,13 @@ def test_weak_vias_never_upgrade_or_become_candidates():
     s.add([ev("instagram", "https://www.instagram.com/me/", via="provided")])
     s.add([ev("photos", "https://www.instagram.com/me/", via="photo_match")])
     assert s.has_strong_url("https://www.instagram.com/me/")  # a weak hit never downgrades a strong one
+
+
+def test_strong_merge_drops_via_username():
+    s = EvidenceStore()
+    s.add([ev("accounts", "https://github.com/dana_levi", via="derived", meta={"via_username": "dana_levi", "likely_you": False})])
+    s.add([ev("accounts", "https://github.com/dana_levi", via="derived", meta={"via_username": "dana_levi"})])
+    assert s.all()[0].meta["via_username"] == "dana_levi"  # still derived: tag kept
+    s.add([ev("accounts", "https://github.com/dana_levi", via="username", meta={"likely_you": False})])
+    e = s.all()[0]
+    assert e.via == "username" and "via_username" not in e.meta

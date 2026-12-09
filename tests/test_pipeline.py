@@ -515,3 +515,28 @@ async def test_account_linking_to_later_confirmed_ig_becomes_likely_you(settings
     gh = next(i for i in accs[-1]["items"] if i["site"] == "GitHub")
     assert gh["likely_you"] is True and gh["badge"] is True
     assert "likely_you" in next(l for l in seen["content"].splitlines() if l.startswith("[A1]"))
+
+
+def test_accounts_items_link_only_to_confirmed_accounts():
+    """A namesake cross-linking his own Maigret hits must not get them marked likely_you (D5)."""
+    from app.evidence import EvidenceStore
+    s = EvidenceStore()
+    s.add([ev("accounts", "https://github.com/dl", via="username", meta={"likely_you": False}),
+           ev("accounts", "https://gitlab.com/dl", via="username", meta={"likely_you": False})])
+    gh = {"site": "GitHub", "url": "https://github.com/dl", "likely_you": False, "badge": False,
+          "fields": {"links": ["https://gitlab.com/dl"]}}
+    assert pipeline.accounts_items([gh], s)[0]["likely_you"] is False and s.get("A1").meta["likely_you"] is False
+    s.add([ev("instagram", "https://www.instagram.com/dl/", via="provided")])
+    gh["fields"]["links"].append("https://instagram.com/dl")
+    assert pipeline.accounts_items([gh], s)[0]["likely_you"] is True and s.get("A1").meta["likely_you"] is True
+
+
+def test_accounts_items_link_never_marks_derived():
+    from app.evidence import EvidenceStore
+    s = EvidenceStore()
+    s.add([ev("instagram", "https://www.instagram.com/dl/", via="provided"),
+           ev("accounts", "https://github.com/dana_levi", via="derived", meta={"likely_you": False, "via_username": "dana_levi"})])
+    acc = {"site": "GitHub", "url": "https://github.com/dana_levi", "likely_you": False, "badge": False,
+           "via_username": "dana_levi", "fields": {"links": ["https://instagram.com/dl"]}}
+    assert pipeline.accounts_items([acc], s)[0]["likely_you"] is False
+    assert s.get("A1").meta["likely_you"] is False
