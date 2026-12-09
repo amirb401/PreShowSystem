@@ -134,3 +134,26 @@ async def test_linkedin_candidates(respx_mock, settings, client):
     assert li["headline"] == "Product Manager - Wix" and "Tel Aviv University" in li["bio"]
     assert li["score"] >= 55
     assert any('site:linkedin.com/in "Dana Levi"' == c.request.url.params["q"] for c in route.calls)
+
+
+async def test_exact_instagram_drops_lookalikes_so_li_fb_fit(respx_mock, settings, client):
+    ig_rows = [{"title": f"Dana Levi (@dana.levi{i}) • Instagram", "link": f"https://www.instagram.com/dana.levi{i}/"}
+               for i in range(6)]
+    respx_mock.get(SERP).mock(side_effect=serp_handler({
+        'site:instagram.com "Dana Levi"': ig_rows,
+        'site:facebook.com "Dana Levi"': [{"title": "Dana Levi | Facebook", "link": "https://www.facebook.com/dana.levi.77"}],
+        'site:linkedin.com/in "Dana Levi"': [{"title": "Dana Levi - CTO - Acme | LinkedIn", "link": "https://www.linkedin.com/in/dana-levi"}],
+    }))
+    apify = respx_mock.post(url__startswith=APIFY).mock(return_value=ig_details())
+    out = await candidates.discover(ScanInput(name="Dana Levi", instagram="exact.handle", usernames=["typed"]), settings, client)
+    assert {c["platform"] for c in out} == {"facebook", "linkedin"}
+    assert not apify.called
+
+
+async def test_no_exact_instagram_keeps_lookalikes(respx_mock, settings, client):
+    ig_rows = [{"title": f"Dana Levi (@dana.levi{i}) • Instagram", "link": f"https://www.instagram.com/dana.levi{i}/"}
+               for i in range(6)]
+    respx_mock.get(SERP).mock(side_effect=serp_handler({'site:instagram.com "Dana Levi"': ig_rows}))
+    apify = respx_mock.post(url__startswith=APIFY).mock(return_value=ig_details())
+    out = await candidates.discover(ScanInput(name="Dana Levi"), settings, client)
+    assert len(out) == 6 and all(c["platform"] == "instagram" for c in out) and apify.called

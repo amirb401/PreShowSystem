@@ -77,7 +77,8 @@ def _card(platform: str, url: str, handle: str, name: str = "", pic: str = "", s
 
 async def discover(inp: ScanInput, settings: Settings, client: httpx.AsyncClient) -> list[dict]:
     # Usernames the user typed are shown first (they are always scanned), marked "entered".
-    entered = [_card("instagram", f"https://www.instagram.com/{u}/", u.lower(), entered=True) for u in inp.usernames]
+    # An exact Instagram handle overrides typed usernames and look-alikes: it is the only IG account scanned.
+    entered = [] if inp.instagram else [_card("instagram", f"https://www.instagram.com/{u}/", u.lower(), entered=True) for u in inp.usernames]
     provided = {c["handle"] for c in entered}
 
     found: dict[tuple[str, str], dict] = {}
@@ -102,7 +103,7 @@ async def discover(inp: ScanInput, settings: Settings, client: httpx.AsyncClient
                                                                        str(r.get("thumbnail") or "")))
                     c["_strong"] = c["_strong"] or strong
 
-    others = list(found.values())
+    others = [c for c in found.values() if not (inp.instagram and c["platform"] == "instagram")]
     ig = entered + [c for c in others if c["platform"] == "instagram"][:MAX_CANDIDATES]
     if ig and settings.apify_token:
         try:
