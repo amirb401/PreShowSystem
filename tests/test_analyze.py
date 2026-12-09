@@ -106,3 +106,19 @@ async def test_stream_findings_passes_sensitive_count(monkeypatch, settings):
     monkeypatch.setattr("app.analyze._text_stream", fake_text)
     out = [o async for o in stream_findings(EvidenceStore(), [], ScanInput(name="Dana"), settings, sensitive_count=2)]
     assert out[-1]["type"] == "summary" and "נמצאו 2 חשבונות" in seen["t"]
+
+
+def test_prompt_renders_likely_you_and_via_username():
+    store = EvidenceStore()
+    store.add([ev("accounts", "https://github.com/dana_levi", via="derived", title="חשבון ב-GitHub",
+                  meta={"likely_you": True, "via_username": "dana_levi"}),
+               ev("accounts", "https://gitlab.com/x", via="username", title="חשבון ב-GitLab", meta={"likely_you": False})])
+    text = "\n".join(b["text"] for b in build_user_content(store, [], ScanInput(name="Dana")) if b["type"] == "text")
+    line = next(l for l in text.splitlines() if "GitHub" in l)
+    assert "likely_you" in line and "דרך שם המשתמש dana_levi" in line
+    assert "likely_you" not in next(l for l in text.splitlines() if "GitLab" in l)
+
+
+def test_prompt_a_legend_and_single_sensitive_rule():
+    assert "אם ראיה A לא מסומנת likely_you, כתוב 'ייתכן ש...' וסמן confidence low" in SYSTEM_PROMPT
+    assert SYSTEM_PROMPT.count("יש מקור שעלול לחשוף עליך מידע אישי רגיש") == 1

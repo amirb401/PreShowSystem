@@ -18,3 +18,17 @@ def test_sensitive_section_closed_and_not_printed():
     render = html.split("function renderSensitive")[1].split("\n  }")[0]
     assert "link(" not in render and "state.sens.accounts" in render and "state.sens.breaches" in render
     assert "(מופיעים בחלק 'מידע רגיש')" in html and "רק את/ה רואה את זה; לא נכלל בקובץ ה-PDF" in html
+
+
+def test_frontend_badge():
+    html = Path("static/index.html").read_text(encoding="utf-8")
+    assert "כנראה שלך" in html and "a.badge" in html and html.count("innerHTML") == 0
+    render = html.split("function renderAccounts")[1].split("\n  }")[0]
+    assert "via_username" in render and "שנמצא דרך חשבון אחר, הוביל ל-${" in html
+
+
+def test_new_account_ids_reset():
+    html = Path("static/index.html").read_text(encoding="utf-8")
+    reset = html.split("function resetReport")[1].split("}")[0]
+    for id_ in re.findall(r'id="(acc[A-Za-z]*)"', html):
+        assert id_ in reset

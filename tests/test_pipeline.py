@@ -438,3 +438,80 @@ async def test_sensitive_breaches_event_and_total_count(settings, monkeypatch):
     assert b["sensitive_count"] == 2 and [i["site"] for i in b["sensitive_items"]] == ["Ashley Madison", "Fling"]
     acc = [e for e in evs if e["type"] == "accounts"][-1]
     assert acc["sensitive_items"] == [] and seen["sensitive_count"] == 3  # 1 from fake accounts + 2 breaches
+
+
+async def test_derived_ig_never_scraped(settings):
+    acc = SourceResult("accounts", "done", [ev("accounts", "https://www.instagram.com/someone_else/", via="derived")], 1,
+                       extra={"accounts": [], "sensitive_count": 0})
+    srcs, calls = make_sources(accounts={"result": acc})
+    await collect(pipeline.run_scan(ScanInput(name="Dana Levi", usernames=["dl"]), [], settings, sources=srcs,
+                                    analyzer=fake_analyzer))
+    assert "instagram" in calls
+    assert all("someone_else" not in u for c in calls.get("instagram", []) for u in c["urls"])
+
+
+def test_accounts_items_link_marks_likely_you():
+    from app.evidence import EvidenceStore
+    s = EvidenceStore()
+    s.add([ev("instagram", "https://www.instagram.com/dl/", via="provided"),
+           ev("accounts", "https://github.com/dl", via="username", meta={"likely_you": False})])
+    items = pipeline.accounts_items([{"site": "GitHub", "url": "https://github.com/dl", "likely_you": False,
+                                      "fields": {"links": ["https://instagram.com/dl"]}}], s)
+    assert items[0]["likely_you"] is True and items[0]["badge"] is True
+    assert s.get("A1").meta["likely_you"] is True
+
+
+def test_accounts_items_own_link_and_weak_links_ignored():
+    from app.evidence import EvidenceStore
+    s = EvidenceStore()
+    s.add([ev("accounts", "https://github.com/dl", via="username"),
+           ev("photos", "https://other.example/page", via="photo_match")])
+    items = pipeline.accounts_items([{"site": "GitHub", "url": "https://github.com/dl", "likely_you": False,
+                                      "fields": {"links": "['https://github.com/dl/', 'https://other.example/page']"}}], s)
+    assert items[0]["likely_you"] is False
+
+
+def test_accounts_items_dedupes_by_url():
+    from app.evidence import EvidenceStore
+    items = pipeline.accounts_items([
+        {"site": "GitHub", "url": "https://github.com/dl", "certain": False, "likely_you": False},
+        {"site": "github", "url": "https://www.github.com/dl/", "certain": True},
+        {"site": "Spotify", "url": "", "certain": True}, {"site": "Spotify", "url": "", "certain": True}], EvidenceStore())
+    assert [(i["site"], i["certain"]) for i in items] == [("GitHub", True), ("Spotify", True)]
+
+
+async def test_sensitive_items_deduped_across_holehe_and_maigret(settings):
+    email = SourceResult("email", "done", [], 0, extra={"accounts": [], "sensitive_count": 1,
+                         "sensitive_items": [{"site": "tinder", "source": "email"}]})
+    acc = SourceResult("accounts", "done", [], 0, extra={"accounts": [], "sensitive_count": 2, "sensitive_items": [
+        {"site": "Tinder", "source": "accounts"}, {"site": "Badoo", "source": "accounts"}]})
+    seen = {}
+
+    async def an(store, images, inp, settings, **kw):
+        seen.update(kw)
+        yield {"type": "summary", "score": 3, "headline": "h"}
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=make_sources(email={"result": email}, accounts={"result": acc})[0],
+                                          analyzer=an))
+    last = [e for e in evs if e["type"] == "accounts"][-1]
+    assert [i["site"].lower() for i in last["sensitive_items"]] == ["tinder", "badoo"]
+    assert last["sensitive_count"] == 2 and seen["sensitive_count"] == 2
+
+
+async def test_account_linking_to_later_confirmed_ig_becomes_likely_you(settings):
+    acc = SourceResult("accounts", "done", [ev("accounts", "https://github.com/dl", via="username", meta={"likely_you": False})], 1,
+                       extra={"accounts": [{"site": "GitHub", "url": "https://github.com/dl", "certain": False, "likely_you": False,
+                                            "badge": False, "fields": {"links": "['https://instagram.com/dl']"}}],
+                              "sensitive_count": 0})
+    ig = SourceResult("instagram", "done", [ev("instagram", "https://www.instagram.com/dl/", via="provided")], 1,
+                      extra={"places": [], "private": []})
+    seen = {}
+
+    async def an(store, images, inp, settings, **kw):
+        seen["content"] = " ".join(b.get("text", "") for b in build_user_content(store, images, inp))
+        yield {"type": "summary", "score": 3, "headline": "h"}
+    srcs, _ = make_sources(accounts={"result": acc}, instagram={"result": ig, "delay": 0.05})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=an))
+    accs = [e for e in evs if e["type"] == "accounts"]
+    gh = next(i for i in accs[-1]["items"] if i["site"] == "GitHub")
+    assert gh["likely_you"] is True and gh["badge"] is True
+    assert "likely_you" in next(l for l in seen["content"].splitlines() if l.startswith("[A1]"))

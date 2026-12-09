@@ -1,7 +1,9 @@
-"""Maigret: find accounts that use the same username across ~500 top sites.
+"""Maigret: find accounts that use the same username across the top sites.
 
 Runs Maigret as a subprocess (its CLI + JSON report is its stable interface) through the shared
-tool runner (clean env, killed on timeout/cancel).
+tool runner (clean env, killed on timeout/cancel). With recursion Maigret also searches usernames
+it finds on those accounts; their hits are someone else's pages until proven otherwise, so they are
+emitted with via="derived" and never become scrape or archive targets.
 """
 import asyncio
 import json
@@ -12,53 +14,118 @@ from .. import tools
 from ..config import Settings
 from ..evidence import Evidence
 from ..inputs import ScanInput
-from ..sensitive import split_sensitive
+from ..matching import name_matches, name_score
+from ..sensitive import is_sensitive
 from .base import SkipSource, SourceResult
 
-TOP_SITES = 300  # 500 sites could exceed the 110 s source deadline for very active usernames
-FIELD_KEYS = ("fullname", "bio", "location", "links")
+TOP_SITES = 300  # 500 sites could exceed the source deadline for very active usernames
+BADGE_SCORE = 0.85  # fuzzy name match: only for the "כנראה שלך" badge and its order (D5)
+TIMEOUT_NOTE = "הסריקה של Maigret הופסקה מפאת זמן; מוצגות תוצאות חלקיות"
+_FIELD_ALIASES = {
+    "fullname": "fullname", "name": "fullname", "location": "location", "bio": "bio",
+    "description": "bio", "created_at": "created_at", "links": "links", "link": "links",
+    "follower_count": "follower_count",
+}
 
 
-def parse_report(data: dict, username: str) -> list[dict]:
+def _fields(ids: dict) -> dict:
+    out: dict = {}
+    for k, v in (ids or {}).items():
+        dest = _FIELD_ALIASES.get(k)
+        if dest and v not in (None, "") and dest not in out:
+            out[dest] = str(v)[:300]
+    return out
+
+
+def parse_report(data: dict, searched: str) -> list[dict]:
     out = []
     for site, entry in (data or {}).items():
+        if not isinstance(entry, dict):
+            continue
         status = entry.get("status") or {}
         if status.get("status") != "Claimed":
             continue
-        ids = status.get("ids") or {}
         out.append({
-            "site": status.get("site_name") or site,
-            "url": status.get("url") or entry.get("url_user") or "",
+            "site": str(status.get("site_name") or site),
+            "url": str(entry.get("url_user") or status.get("url") or ""),
             "tags": list(status.get("tags") or (entry.get("site") or {}).get("tags") or []),
-            "fields": {k: str(ids[k])[:300] for k in FIELD_KEYS if ids.get(k)},
+            "fields": _fields(status.get("ids") or {}),
+            "username": str(entry.get("username") or searched),
         })
     return out
+
+
+def _read_reports(folder: Path) -> list[tuple[str, list[dict]]]:
+    """Every report in the folder: the searched username's and the recursive ones."""
+    reports = []
+    for f in sorted(Path(folder).glob("report_*_simple.json")):
+        searched = f.name[len("report_"):-len("_simple.json")]
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            reports.append((searched, parse_report(data, searched)))
+    return reports
 
 
 async def run(inp: ScanInput, settings: Settings, tmp_dir: Path, timeout: float = 115) -> SourceResult:
     if not inp.usernames:
         raise SkipSource("לא הוזן שם משתמש")
     cmd = tools.resolve_cmd(settings.maigret_cmd, "maigret") or [sys.executable, "-m", "maigret"]
+    folder_of = {u: Path(tmp_dir) / "maigret" / u for u in inp.usernames}
 
-    async def one(u: str) -> list[dict]:
-        d = Path(tmp_dir) / "maigret" / u
+    def argv_for(u: str) -> list[str]:
+        return [*cmd, u, "--json", "simple", "--top-sites", str(TOP_SITES), "--timeout", "7",
+                "--no-progressbar", "--no-color", "--folderoutput", str(folder_of[u])]
+
+    for d in folder_of.values():
         d.mkdir(parents=True, exist_ok=True)
-        argv = [*cmd, u, "--json", "simple", "--top-sites", str(TOP_SITES), "--timeout", "7",
-                "--no-progressbar", "--no-color", "--folderoutput", str(d)]
-        await tools.run_tool(argv, timeout)
-        f = d / f"report_{u}_simple.json"
-        if not f.exists():
-            return []
-        return parse_report(json.loads(f.read_text(encoding="utf-8")), u)
+    outcomes = await asyncio.gather(*(tools.run_tool(argv_for(u), timeout) for u in inp.usernames),
+                                    return_exceptions=True)
+    for o in outcomes:
+        if isinstance(o, asyncio.TimeoutError):  # TimeoutError is an OSError on 3.11+: check first
+            continue
+        if isinstance(o, OSError):
+            raise RuntimeError("maigret failed to run") from None
+        if isinstance(o, BaseException):
+            raise o
+    timed_out = any(isinstance(o, asyncio.TimeoutError) for o in outcomes)
 
-    found = [a for lst in await asyncio.gather(*(one(u) for u in inp.usernames)) for a in lst]
-    safe, n_sensitive = split_sensitive(found)
-    evidence = []
-    for a in safe:
-        details = "; ".join(f"{k}: {v}" for k, v in a["fields"].items())
-        evidence.append(Evidence(source="accounts", title=f"חשבון ב-{a['site']}", url=a["url"],
-                                 text=f"{a['site']} {details}".strip(), via="username",
-                                 meta={"site": a["site"], "certain": False}))
-    return SourceResult(key="accounts", state="done", evidence=evidence, count=len(safe),
-                        extra={"accounts": [{"site": a["site"], "url": a["url"], "certain": False} for a in safe],
-                               "sensitive_count": n_sensitive})
+    typed = {u.lower() for u in inp.usernames}
+    names = inp.names()
+    evidence, accounts, sensitive_items, seen = [], [], [], set()
+    crashed = []
+    for u, o in zip(inp.usernames, outcomes):
+        reports = _read_reports(folder_of[u])
+        crashed.append(not reports and isinstance(o, tuple) and o[0] != 0)
+        for _, found in reports:
+            for a in found:
+                key = (a["site"].lower(), a["url"].lower())
+                if key in seen:
+                    continue
+                seen.add(key)
+                if is_sensitive(a["site"], a["tags"]):  # by name to the page only, never evidence (D6)
+                    sensitive_items.append({"site": a["site"], "source": "accounts"})
+                    continue
+                owner = a["username"]
+                derived = owner.lower() not in typed
+                fullname = a["fields"].get("fullname", "")
+                likely = name_matches(fullname, names)
+                badge = likely or max((name_score(n, fullname) for n in names), default=0.0) >= BADGE_SCORE
+                meta = {"site": a["site"], "certain": False, "likely_you": likely, "tags": a["tags"], "fields": a["fields"]}
+                acct = {"site": a["site"], "url": a["url"], "certain": False, "likely_you": likely, "badge": badge,
+                        "fields": a["fields"]}
+                if derived:
+                    meta["via_username"] = acct["via_username"] = owner
+                details = "; ".join(f"{k}: {v}" for k, v in a["fields"].items())
+                evidence.append(Evidence(source="accounts", title=f"חשבון ב-{a['site']}", url=a["url"],
+                                         text=f"{a['site']} {details}".strip(), via="derived" if derived else "username",
+                                         meta=meta))
+                accounts.append(acct)
+    if all(crashed):  # every child failed and wrote nothing
+        raise RuntimeError("maigret exited with an error")
+    return SourceResult(key="accounts", state="done", evidence=evidence, count=len(accounts),
+                        note=TIMEOUT_NOTE if timed_out else "",
+                        extra={"accounts": accounts, "sensitive_count": len(sensitive_items),
+                               "sensitive_items": sensitive_items})

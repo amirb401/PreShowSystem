@@ -1,4 +1,4 @@
-from app.matching import match, name_score, translit, username_score
+from app.matching import match, name_matches, name_score, translit, username_score
 
 
 def test_translit_basic():
@@ -49,3 +49,13 @@ def test_cap_99():
 def test_exact_name_beats_extra_words():
     assert name_score("National Geographic", "National Geographic") > name_score("National Geographic", "National Geographic Africa")
     assert name_score("Dana Levi", "Dana Levi Cohen") >= 0.75  # a third name still matches well
+
+
+def test_name_matches_hebrew_or_english():
+    assert name_matches("Dana Levi", ["דנה לוי", "Dana Levi"]) and not name_matches("Dana", ["Dana Levi"])
+
+
+def test_name_matches_is_strict_tokens():
+    assert name_matches("levi, DANA (dev)", ["Dana Levi"]) and name_matches("דנה לוי", ["דנה לוי", "Dana Levi"])
+    assert not name_matches("Dana Levy", ["Dana Levi"]) and not name_matches("Dana Levi", ["", "  "])
+    assert not name_matches("", ["Dana Levi"])

@@ -1,0 +1,27 @@
+{
+ "GitLab": {
+  "site": {
+   "tags": [
+    "coding"
+   ],
+   "urlMain": "https://gitlab.com/"
+  },
+  "username": "dlevi88",
+  "url_user": "https://gitlab.com/dlevi88",
+  "status": {
+   "username": "dlevi88",
+   "site_name": "GitLab",
+   "url": "https://gitlab.com/dlevi88",
+   "status": "Claimed",
+   "ids": {
+    "name": "Dana Levi"
+   },
+   "tags": [
+    "coding"
+   ]
+  },
+  "http_status": 200,
+  "is_similar": false,
+  "rank": 100
+ }
+}

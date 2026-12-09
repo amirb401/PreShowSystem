@@ -647,13 +647,42 @@
     }
     $("detWrap").classList.remove("hidden");
   }
+  function accountItem(a) {
+    const li = el("li");
+    if (safeUrl(a.url)) li.append(link(a.url, String(a.site || a.url))); else li.append(String(a.site || ""));
+    if (a.badge) li.append(" ", el("span", "badge low", "כנראה שלך"));
+    else if (!a.certain) li.append(" ", el("small", null, "· לפי שם משתמש, ייתכן שלא שלך"));
+    return li;
+  }
+  function originSite(username, direct) {
+    // The account whose URL or fields mention the username that led to more accounts.
+    const needle = username.toLowerCase();
+    const hit = direct.find((a) => {
+      const f = a.fields && typeof a.fields === "object" ? a.fields : {};
+      return [a.url, ...Object.values(f).flat()].some((v) => typeof v === "string" && v.toLowerCase().includes(needle));
+    });
+    return hit ? String(hit.site || "") : "";
+  }
   function renderAccounts(o) {
-    $("accList").replaceChildren();
-    for (const a of o.items || []) {
-      const li = el("li");
-      if (safeUrl(a.url)) li.append(link(a.url, a.site)); else li.append(a.site);
-      if (!a.certain) li.append(" ", el("small", null, "· לפי שם משתמש, ייתכן שלא שלך"));
-      $("accList").appendChild(li);
+    const list = $("accList");
+    list.replaceChildren();
+    const all = (Array.isArray(o.items) ? o.items : []).filter((a) => a && typeof a === "object");
+    const badgeFirst = (xs) => [...xs.filter((a) => a.badge), ...xs.filter((a) => !a.badge)];
+    const direct = all.filter((a) => !a.via_username);
+    const groups = new Map();
+    for (const a of all.filter((x) => x.via_username)) {
+      const k = String(a.via_username);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(a);
+    }
+    badgeFirst(direct).forEach((a) => list.appendChild(accountItem(a)));
+    for (const [user, accts] of groups) {
+      const y = originSite(user, direct);
+      const n = accts.length;
+      list.appendChild(el("li", "muted", y
+        ? `שם המשתמש ${user}, שנמצא ב-${y}, הוביל ל-${n} חשבונות נוספים`
+        : `שם המשתמש ${user}, שנמצא דרך חשבון אחר, הוביל ל-${n} חשבונות נוספים`));
+      badgeFirst(accts).forEach((a) => list.appendChild(accountItem(a)));
     }
     $("accSensitive").textContent = o.sensitive_count ? `רשום/ה ב-${o.sensitive_count} ${o.sensitive_count === 1 ? "אתר" : "אתרים"} בקטגוריה רגישה (מופיעים בחלק 'מידע רגיש').` : "";
     $("accSensitive").classList.toggle("hidden", !o.sensitive_count);

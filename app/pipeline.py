@@ -2,6 +2,7 @@
 stream NDJSON-ready events, then stream the AI findings. Nothing is persisted."""
 import asyncio
 import logging
+import re
 import tempfile
 from pathlib import Path
 from typing import AsyncIterator, Awaitable, Callable
@@ -13,7 +14,7 @@ from .analyze import stream_findings
 from .candidates import fetch_image
 from .config import Settings
 from .birthday import detect_birthday
-from .evidence import Evidence, EvidenceStore, profile_handle, social_candidates
+from .evidence import Evidence, EvidenceStore, norm_url, profile_handle, social_candidates
 from .inputs import ScanInput
 from .phone import mask_phone
 from .phone_checks import breach_items, partial_items, text_exposure
@@ -26,9 +27,40 @@ DEADLINE_S = 110.0        # sources (stages 1-2)
 TOTAL_DEADLINE_S = 170.0  # whole scan including the AI report
 TIMEOUTS = {"google": 15, "email": 60, "accounts": 100, "breaches": 15, "instagram": 120, "facebook": 120, "photos": 50, "linkedin": 30, "gravatar": 10}
 IG_CAP = 2
-ACCOUNT_KEYS = ("accounts", "email", "gravatar")
+ACCOUNT_KEYS = ("email", "accounts", "gravatar")  # email first: its sensitive entry wins a same-site duplicate
 HIBP_ENABLED = False  # Have I Been Pwned is switched off for now; flip to True to bring it back
 FB_CAP = 1
+
+
+_URL_RE = re.compile(r"https?://[^\s'\"\]\[,]+")
+
+
+def _links(value) -> list[str]:
+    """URLs from a Maigret `links` field (a list, or a string such as "['https://a', 'https://b']")."""
+    return [u for v in (value if isinstance(value, list) else [value]) for u in _URL_RE.findall(str(v or ""))]
+
+
+def accounts_items(accounts: list[dict], store: EvidenceStore) -> list[dict]:
+    """The accounts list for the page: one entry per URL (or site when there is no URL). An account that
+    links to a URL we already tie to the user through a strong identifier is marked likely_you."""
+    out: dict[str, dict] = {}
+    for a in accounts:
+        key = norm_url(a.get("url", "")) or "site:" + str(a.get("site", "")).lower()
+        item = out.get(key)
+        if item is None:
+            out[key] = item = dict(a)
+        else:
+            for flag in ("certain", "likely_you", "badge"):
+                if a.get(flag):
+                    item[flag] = True
+        own = norm_url(item.get("url", ""))
+        links = _links((a.get("fields") or {}).get("links"))
+        if not item.get("likely_you") and any(norm_url(u) != own and store.has_strong_url(u) for u in links):
+            item["likely_you"] = item["badge"] = True
+            for e in store.all():
+                if own and norm_url(e.url) == own:
+                    e.meta["likely_you"] = True
+    return list(out.values())
 
 
 def filter_linkedin(urls) -> list[str]:
@@ -159,6 +191,7 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
     store = EvidenceStore()
     tmp = tempfile.TemporaryDirectory(prefix="scan-", ignore_cleanup_errors=True)
     accounts: list[dict] = []
+    last_accounts: dict = {"items": []}
     acc_sensitive = {k: 0 for k in ACCOUNT_KEYS}
     acc_sens_items: dict[str, list[dict]] = {k: [] for k in ACCOUNT_KEYS}
     breaches_sensitive = {"count": 0}
@@ -171,6 +204,19 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
     total_deadline = loop.time() + TOTAL_DEADLINE_S
     log.info("scan start %s", mask_phone(inp.phone))
 
+    def acc_sensitive_merged() -> tuple[list[dict], int]:
+        """Sensitive account sites from holehe and Maigret, one entry per site, and their count."""
+        items, sites, dupes = [], set(), 0
+        for k in ACCOUNT_KEYS:
+            for i in acc_sens_items[k]:
+                site = str(i.get("site", "")).lower()
+                if site in sites:
+                    dupes += 1
+                    continue
+                sites.add(site)
+                items.append(i)
+        return items, sum(acc_sensitive.values()) - dupes
+
     def result_events(r: SourceResult) -> list[dict]:
         store.add(r.evidence)
         out = [{"type": "source", "key": r.key, "state": r.state, "count": r.count, "note": r.note}]
@@ -178,8 +224,10 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             accounts.extend(r.extra.get("accounts", []))
             acc_sensitive[r.key] = r.extra.get("sensitive_count", 0)
             acc_sens_items[r.key] = list(r.extra.get("sensitive_items", []))
-            out.append({"type": "accounts", "items": list(accounts), "sensitive_count": sum(acc_sensitive.values()),
-                        "sensitive_items": [i for k in ACCOUNT_KEYS for i in acc_sens_items[k]]})
+            items, count = acc_sensitive_merged()
+            last_accounts["items"] = accounts_items(accounts, store)
+            out.append({"type": "accounts", "items": last_accounts["items"], "sensitive_count": count,
+                        "sensitive_items": items})
         if r.key == "email" and r.state == "done":
             phone_extra["partial"] = r.extra.get("phone_partial", [])
         if r.key == "breaches" and r.state == "done":
@@ -265,6 +313,11 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
                 async for e in drain():
                     yield e
 
+            # ---- Accounts again: a link to a profile confirmed later (e.g. Instagram) can mark an account likely_you
+            if accounts and (final := accounts_items(accounts, store)) != last_accounts["items"]:
+                items, count = acc_sensitive_merged()
+                yield {"type": "accounts", "items": final, "sensitive_count": count, "sensitive_items": items}
+
             # ---- Phone exposure, from everything collected so far
             yield {"type": "phone", "items": text_exposure(store, inp.phone) + partial_items(phone_extra["partial"])
                    + breach_items(phone_extra["breach"])}
@@ -288,7 +341,7 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
                 photos = await portrait_photos(store, client)
                 # The AI gets only the total count of sensitive hits, never their names (D6).
                 agen = analyzer(store, images, inp, settings, photos=photos,
-                                sensitive_count=sum(acc_sensitive.values()) + breaches_sensitive["count"])
+                                sensitive_count=acc_sensitive_merged()[1] + breaches_sensitive["count"])
                 try:
                     while True:
                         left = total_deadline - loop.time()

@@ -106,3 +106,14 @@ def match(entered_name: str, hints: list[str], handle: str, profile_name: str, b
     if israel:
         reasons.append("יש סימנים לישראל בביו")
     return score, reasons
+
+
+def _word_tokens(s: str) -> set[str]:
+    return {t for t in re.split(r"\W+", str(s or "").casefold()) if t}
+
+
+def name_matches(fullname: str, names: list[str]) -> bool:
+    """Strict match (D5): every word of one entered name (Hebrew or English) appears in the profile name.
+    Used for anything that can trigger scraping or archiving; name_score is only for the badge."""
+    full = _word_tokens(fullname)
+    return any((t := _word_tokens(n)) and t <= full for n in names)
