@@ -143,3 +143,55 @@ async def test_stream_findings_passes_habits(monkeypatch, settings):
     monkeypatch.setattr("app.analyze._text_stream", fake)
     out = [o async for o in stream_findings(EvidenceStore(), [], ScanInput(name="Dana"), settings, habits=H)]
     assert out[-1]["type"] == "summary" and "הרגלי פרסום" in seen["t"]
+
+
+def test_source_prefix_keeps_real_text():
+    def src(s):
+        return clean_line('{"type":"fact","text":"t","source":"%s"}' % s, EvidenceStore())["source"]
+    assert src("H2O Magazine") == "H2O Magazine"
+    assert src("[I3] – פוסט") == "פוסט"
+    assert src("G1 - x") == "x"
+    assert src("G1") == ""
+
+
+def test_relations_only_from_own_profiles():
+    store = EvidenceStore()
+    store.add([ev("instagram", "https://www.instagram.com/p/a/", via="provided"),   # I1
+               ev("facebook", "https://facebook.com/me/posts/1", via="username"),   # F1
+               ev("gravatar", "https://gravatar.com/me", via="email"),              # V1
+               ev("instagram", "https://www.instagram.com/p/collab/", via="derived")])  # I2: someone else's post
+    for e in ("G1", "A1", "E1", "R1", "L1", "W1", "N1", "", "I9", "I2"):
+        assert clean_line(f'{{"type":"fact","category":"relations","text":"t","e":"{e}"}}', store) is None
+    for e in ("I1", "F1", "V1", "i1"):
+        assert clean_line(f'{{"type":"fact","category":"relations","text":"t","e":"{e}"}}', store)["category"] == "relations"
+
+
+def test_relations_h_evidence_allowed():
+    store = EvidenceStore()
+    store.add([ev("google_account", "https://maps.google.com/contrib/1", via="email")])  # H1
+    assert clean_line('{"type":"fact","category":"relations","text":"t","e":"H1"}', store)["category"] == "relations"
+
+
+def test_prompt_relations_rules():
+    assert "relations" in SYSTEM_PROMPT and "בן/בת זוג" in SYSTEM_PROMPT and "I, F, V או H" in SYSTEM_PROMPT
+    assert "G, A, E, B, L, R, N או W" in SYSTEM_PROMPT
+    assert "ב-life אל תחזור על שמות שכבר הופיעו בממצאי relations" in SYSTEM_PROMPT
+    assert "|breaches|relations|sensitive|" in SYSTEM_PROMPT
+
+
+def test_frontend_relations_cat():
+    from pathlib import Path
+    html = Path("static/index.html").read_text(encoding="utf-8")
+    assert 'relations: ["👨‍👩‍👧", "אנשים סביבך"]' in html
+
+
+async def test_refusal_gives_error(monkeypatch, settings):
+    from app.analyze import AnalysisRefused, REFUSAL_MESSAGE
+    assert REFUSAL_MESSAGE == "הניתוח נעצר לפני שהסתיים. הרשימות למטה עדיין נכונות. נסו שוב."
+
+    async def fake_text(*a, **k):
+        yield '{"type":"tip","text":"a"}\n'
+        raise AnalysisRefused()
+    monkeypatch.setattr("app.analyze._text_stream", fake_text)
+    out = [o async for o in stream_findings(EvidenceStore(), [], ScanInput(name="Dana"), settings)]
+    assert out == [{"type": "tip", "text": "a"}, {"type": "error", "text": REFUSAL_MESSAGE}]

@@ -1,4 +1,5 @@
 import base64
+import pytest
 from app import analyze, config, pipeline
 from app.config import Settings
 from app.evidence import EvidenceStore
@@ -82,3 +83,84 @@ async def test_gemini_call_config(monkeypatch):
     assert captured["model"] == "gemini-3.5-flash" and out
     assert cfg.thinking_config.thinking_level.lower() == "low"
     assert cfg.automatic_function_calling.disable is True
+
+
+class _FakeStream:
+    def __init__(self, chunks, stop_reason):
+        self._chunks, self._stop = chunks, stop_reason
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    @property
+    def text_stream(self):
+        async def gen():
+            for c in self._chunks:
+                yield c
+        return gen()
+
+    async def get_final_message(self):
+        return type("M", (), {"stop_reason": self._stop})()
+
+
+def _fake_anthropic(monkeypatch, chunks, stop_reason="end_turn"):
+    calls = []
+
+    class Messages:
+        def stream(self, **kw):
+            calls.append(kw)
+            return _FakeStream(chunks, stop_reason)
+
+    class Client:
+        beta = type("B", (), {"messages": Messages()})()
+    monkeypatch.setattr(analyze, "anthropic_client", lambda settings: Client())
+    return calls
+
+
+async def test_claude_call_settings(monkeypatch):
+    calls = _fake_anthropic(monkeypatch, ['{"type":"tip","text":"x"}\n'])
+    out = [t async for t in analyze._text_stream(Settings(anthropic_api_key="k"), [{"type": "text", "text": "hi"}])]
+    kw = calls[0]
+    assert out == ['{"type":"tip","text":"x"}\n']
+    assert kw["max_tokens"] == 16000 and kw["output_config"] == {"effort": "medium"}
+    assert kw["betas"] == ["server-side-fallback-2026-07-01"] and kw["fallbacks"] == "default"
+    for banned in ("temperature", "top_p", "top_k", "thinking"):
+        assert banned not in kw
+    assert all(m["role"] == "user" for m in kw["messages"])
+
+
+async def test_claude_refusal_raises(monkeypatch):
+    _fake_anthropic(monkeypatch, ['{"type":"tip","text":"x"}\n'], stop_reason="refusal")
+    got = []
+    try:
+        async for t in analyze._text_stream(Settings(anthropic_api_key="k"), [{"type": "text", "text": "hi"}]):
+            got.append(t)
+    except analyze.AnalysisRefused:
+        got.append("refused")
+    assert got == ['{"type":"tip","text":"x"}\n', "refused"]
+
+
+async def test_claude_refusal_end_to_end(monkeypatch):
+    _fake_anthropic(monkeypatch, ['{"type":"tip","text":"x"}\n'], stop_reason="refusal")
+    out = [o async for o in analyze.stream_findings(EvidenceStore(), [], ScanInput(name="Dana"), Settings(anthropic_api_key="k"))]
+    assert out == [{"type": "tip", "text": "x"}, {"type": "error", "text": analyze.REFUSAL_MESSAGE}]
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "gemini"])
+async def test_relations_capped_at_5_both_providers(monkeypatch, provider):
+    store = EvidenceStore()
+    store.add([ev("instagram", "https://www.instagram.com/p/a/", via="provided")])  # I1
+    lines = "".join(f'{{"type":"fact","category":"relations","text":"r{i}","e":"I1"}}\n' for i in range(7))
+    lines += '{"type":"fact","category":"travel","text":"t","e":"I1"}\n{"type":"fact","category":"relations","text":"r-bad","e":"G1"}'
+
+    async def fake(settings, content):
+        yield lines
+    monkeypatch.setattr(analyze, "_text_stream", fake)
+    monkeypatch.setattr(analyze, "_gemini_text_stream", fake)
+    s = Settings(ai_provider=provider, anthropic_api_key="k", gemini_api_key="g")
+    out = [o async for o in analyze.stream_findings(store, [], ScanInput(name="Dana"), s)]
+    rel = [o["text"] for o in out if o["category"] == "relations"]
+    assert rel == ["r0", "r1", "r2", "r3", "r4"] and [o["category"] for o in out][-1] == "travel"

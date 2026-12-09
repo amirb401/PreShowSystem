@@ -14,8 +14,18 @@ from .inputs import ScanInput
 from .prompt import SYSTEM_PROMPT, build_user_content
 
 CATEGORIES = {"family", "work", "education", "travel", "home", "pets", "routine", "contact", "hobbies",
-              "accounts", "breaches", "sensitive", "other"}
+              "accounts", "breaches", "relations", "sensitive", "other"}
 LEVELS = {"low", "medium", "high"}
+RELATION_PREFIXES = ("I", "F", "V", "H")  # the user's own profiles only (D7)
+MAX_RELATIONS = 5
+MAX_TOKENS = 16000
+REFUSAL_MESSAGE = "הניתוח נעצר לפני שהסתיים. הרשימות למטה עדיין נכונות. נסו שוב."
+# An evidence ID at the start of "source" ("[I3] – ...", "G1 - ...", "G1"), but not real text like "H2O Magazine".
+_SOURCE_ID = re.compile(r"^\[?[A-Z]\d+(?:\]|(?=\s*[–\-:])|$)\s*[–\-:]?\s*", re.I)
+
+
+class AnalysisRefused(Exception):
+    """The model stopped with stop_reason "refusal"."""
 
 
 def _s(v, n: int = 400) -> str:
@@ -34,12 +44,17 @@ def clean_line(line: str, store: EvidenceStore) -> dict | None:
         return None
     t = o.get("type")
     if t == "fact" and _s(o.get("text")):
-        ev = store.get(_s(o.get("e"), 10))
+        e = _s(o.get("e"), 10).upper()
+        ev = store.get(e)
+        category = o.get("category") if o.get("category") in CATEGORIES else "other"
+        # People around you: only from the user's own profiles, never someone else's post (D7).
+        if category == "relations" and not (e.startswith(RELATION_PREFIXES) and ev and ev.via != "derived"):
+            return None
         return {
             "type": "fact",
-            "category": o.get("category") if o.get("category") in CATEGORIES else "other",
+            "category": category,
             "text": _s(o.get("text"), 300),
-            "source": re.sub(r"^\[?[A-Z]\d+\]?\s*[–\-:]?\s*", "", _s(o.get("source"), 200), flags=re.I),
+            "source": _SOURCE_ID.sub("", _s(o.get("source"), 200)),
             "url": ev.url if ev else "",
             "risk": o.get("risk") if o.get("risk") in LEVELS else "medium",
             "confidence": "low" if o.get("confidence") == "low" else "high",
@@ -68,14 +83,18 @@ async def _text_stream(settings: Settings, content: list[dict]) -> AsyncIterator
     client = anthropic_client(settings)
     async with client.beta.messages.stream(
         model=settings.anthropic_model,
-        max_tokens=8000,
+        max_tokens=MAX_TOKENS,
         system=SYSTEM_PROMPT,
         messages=[{"role": "user", "content": content}],
+        output_config={"effort": "medium"},
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",  # if a safety classifier declines, the API reruns on a fallback model
     ) as stream:
         async for text in stream.text_stream:
             yield text
+        final = await stream.get_final_message()
+    if final.stop_reason == "refusal":
+        raise AnalysisRefused()
 
 
 def to_gemini_parts(content: list[dict]) -> list:
@@ -114,12 +133,29 @@ async def stream_findings(store: EvidenceStore, images: list[dict], inp: ScanInp
                           photos=(), sensitive_count: int = 0, habits: dict | None = None) -> AsyncIterator[dict]:
     content = build_user_content(store, images, inp, photos, sensitive_count=sensitive_count, habits=habits)
     buf = ""
+    relations = 0
+
+    def keep(o: dict | None) -> bool:
+        nonlocal relations
+        if o is None:
+            return False
+        if o.get("category") == "relations":
+            relations += 1
+            return relations <= MAX_RELATIONS
+        return True
+
     source = _gemini_text_stream if settings.ai_provider == "gemini" else _text_stream
-    async for piece in source(settings, content):
-        buf += piece
-        while "\n" in buf:
-            line, buf = buf.split("\n", 1)
-            if (o := clean_line(line, store)) is not None:
-                yield o
-    if (o := clean_line(buf, store)) is not None:
+    refused = False
+    try:
+        async for piece in source(settings, content):
+            buf += piece
+            while "\n" in buf:
+                line, buf = buf.split("\n", 1)
+                if keep(o := clean_line(line, store)):
+                    yield o
+    except AnalysisRefused:
+        refused = True
+    if keep(o := clean_line(buf, store)):
         yield o
+    if refused:
+        yield {"type": "error", "text": REFUSAL_MESSAGE}
