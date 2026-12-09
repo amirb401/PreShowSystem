@@ -1,20 +1,25 @@
-"""Sites in sensitive categories are never named in the report (spec §4, §6)."""
+"""Sites in sensitive categories: never named to the AI, shown by name only in the closed
+"מידע רגיש" section of the page (D6)."""
+import re
+
 SENSITIVE_TAGS = {"dating", "adult", "porn", "health", "medical", "religion", "politics", "lgbt", "xxx", "sex"}
 SENSITIVE_NAMES = {
     "tinder", "okcupid", "badoo", "bumble", "hinge", "grindr", "match", "plentyoffish", "pof", "adultfriendfinder",
     "onlyfans", "pornhub", "xvideos", "xhamster", "fetlife", "ashleymadison", "chaturbate", "fansly", "zoosk",
     "eharmony", "hornet", "scruff", "jdate", "jswipe", "feeld", "her", "taimi", "romeo", "planetromeo", "manyvids",
+    "parler", "babeshows",
 }
+_TLD = re.compile(r"\.(co\.il|com|net|org|io|co|il|app)$")
 
 
 def _base(name: str) -> str:
-    n = str(name or "").strip().lower()
-    for suffix in (".com", ".net", ".org", ".co.il", ".co", ".app"):
-        n = n.removesuffix(suffix)
-    return n.removeprefix("www.").replace(" ", "")
+    n = _TLD.sub("", str(name or "").strip().lower()).removeprefix("www.")
+    return re.sub(r"[^a-z0-9]", "", n)
 
 
-def is_sensitive(site_name: str, tags: list[str] | None = None) -> bool:
+def is_sensitive(site_name: str, tags: list[str] | str | None = None) -> bool:
+    if isinstance(tags, str):
+        tags = [tags]
     if any(str(t).lower() in SENSITIVE_TAGS for t in (tags or [])):
         return True
     return _base(site_name) in SENSITIVE_NAMES

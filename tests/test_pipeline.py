@@ -1,10 +1,12 @@
 import asyncio
+import json
 from pathlib import Path
 
 import pytest
 
 from app import pipeline
 from app.inputs import ScanInput
+from app.prompt import build_user_content
 from app.sources.base import SkipSource, SourceResult
 from tests.helpers import ev
 
@@ -405,3 +407,34 @@ async def test_gravatar_disabled_skips():
     async with httpx.AsyncClient() as client:
         with pytest.raises(SkipSource):
             await gravatar.run(ScanInput(name="D", email="d@example.com"), Settings(enable_gravatar=False), client)
+
+
+async def test_sensitive_names_never_reach_ai(settings):
+    email = SourceResult("email", "done", [], 0, extra={"accounts": [], "sensitive_count": 1,
+                         "sensitive_items": [{"site": "tinder", "source": "email"}]})
+    no_sens = SourceResult("accounts", "done", [], 0, extra={"accounts": [], "sensitive_count": 0})  # the default fake has 1
+    seen = {}
+
+    async def an(store, images, inp, settings, **kw):
+        seen["content"] = json.dumps(build_user_content(store, images, inp, sensitive_count=kw["sensitive_count"]), ensure_ascii=False)
+        yield {"type": "summary", "score": 3, "headline": "h"}
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=make_sources(email={"result": email}, accounts={"result": no_sens})[0], analyzer=an))
+    acc = [e for e in evs if e["type"] == "accounts"][-1]
+    assert acc["sensitive_items"] == [{"site": "tinder", "source": "email"}] and acc["sensitive_count"] == 1
+    assert "tinder" not in seen["content"].lower() and "בקטגוריה רגישה" in seen["content"]
+
+
+async def test_sensitive_breaches_event_and_total_count(settings, monkeypatch):
+    monkeypatch.setattr(pipeline, "HIBP_ENABLED", True)
+    br = SourceResult("breaches", "done", [], 0, extra={"breaches": [], "sensitive_count": 2, "sensitive_items": [
+        {"site": "Ashley Madison", "source": "breaches", "date": "2015"}, {"site": "Fling", "source": "breaches", "date": "2011"}]})
+    seen = {}
+
+    async def an(store, images, inp, settings, **kw):
+        seen.update(kw)
+        yield {"type": "summary", "score": 3, "headline": "h"}
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=make_sources(breaches={"result": br})[0], analyzer=an))
+    b = next(e for e in evs if e["type"] == "breaches")
+    assert b["sensitive_count"] == 2 and [i["site"] for i in b["sensitive_items"]] == ["Ashley Madison", "Fling"]
+    acc = [e for e in evs if e["type"] == "accounts"][-1]
+    assert acc["sensitive_items"] == [] and seen["sensitive_count"] == 3  # 1 from fake accounts + 2 breaches

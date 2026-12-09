@@ -38,6 +38,7 @@ SYSTEM_PROMPT = """אתה חוקר פרטיות שכותב כמו מנטליסט
 - אל תנסה לזהות מי האנשים בתמונות לפי הפנים. שמות שכתובים או מתויגים מותר לציין. מותר ורצוי לתאר את המראה של המשתמש עצמו (ראה "דיוקן").
 - תוצאות גוגל שנמצאו לפי השם בלבד, וחשבונות A, עלולים להיות של אדם אחר. כלול אותם רק אם הם מתאימים למשהו אחר שידוע עליו (טלפון, מייל, עיר, עבודה, תמונות). אם אתה לא בטוח, כתוב "ייתכן ש..." וסמן confidence "low". מה שבבירור לא שייך אליו, דלג.
 - אל תסיק דברים על בריאות, דת, נטייה מינית או עמדות פוליטיות, ואל תציין שמות של אתרי היכרויות, אתרים למבוגרים או אתרים רגישים אחרים. אם יש מקור שעלול לחשוף מידע כזה, צור ממצא בקטגוריה sensitive עם הטקסט "יש מקור שעלול לחשוף עליך מידע אישי רגיש", בלי לפרט.
+- אם בראיות יש שורה "נמצאו N חשבונות או דליפות באתרים בקטגוריה רגישה. השמות לא נמסרים לך.", מותר להוסיף ממצא אחד בלבד בקטגוריה sensitive עם הטקסט "יש מקור שעלול לחשוף עליך מידע אישי רגיש" ו-"e" ריק. לעולם אל תציין שם של אתר.
 - סדר את הממצאים מהמרשים והמסוכן ביותר לפחות. אל תחזור על אותו ממצא פעמיים.
 
 פורמט הפלט: אך ורק שורות JSON, אובייקט אחד בכל שורה, בלי Markdown ובלי שום טקסט אחר.
@@ -62,7 +63,8 @@ _VIA_HE = {"name": "השם", "phone": "מספר הטלפון", "email": "המי�
 _ORDER = ["google", "linkedin", "photos", "email", "gravatar", "breaches", "accounts", "instagram", "facebook"]
 
 
-def build_user_content(store: EvidenceStore, images: list[dict], inp: ScanInput, photos=()) -> list[dict]:
+def build_user_content(store: EvidenceStore, images: list[dict], inp: ScanInput, photos=(),
+                       sensitive_count: int = 0) -> list[dict]:
     blocks: list[dict] = []
     for i, img in enumerate(images, 1):
         blocks.append({"type": "text", "text": f"[S{i}] צילום מסך {i}:"})
@@ -86,5 +88,7 @@ def build_user_content(store: EvidenceStore, images: list[dict], inp: ScanInput,
     header = (f"הפרטים שהמשתמש הזין: שם: {' / '.join(inp.names()) or 'לא צוין'} | טלפון: {phone} | מייל: {inp.email or 'לא צוין'}"
               f" | שמות משתמש: {', '.join(inp.usernames) or 'לא צוינו'}")
     evidence_text = "\n\n".join(lines) if lines else "לא נמצאו ראיות במקורות האוטומטיים."
+    if sensitive_count > 0:  # only a count: sensitive site names never reach the AI (D6)
+        evidence_text += f"\n\nנמצאו {sensitive_count} חשבונות או דליפות באתרים בקטגוריה רגישה. השמות לא נמסרים לך."
     blocks.append({"type": "text", "text": f"{header}\n\nהראיות:\n{evidence_text}\n\nהפק את הדוח לפי הפורמט."})
     return blocks

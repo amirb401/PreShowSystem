@@ -160,6 +160,8 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
     tmp = tempfile.TemporaryDirectory(prefix="scan-", ignore_cleanup_errors=True)
     accounts: list[dict] = []
     acc_sensitive = {k: 0 for k in ACCOUNT_KEYS}
+    acc_sens_items: dict[str, list[dict]] = {k: [] for k in ACCOUNT_KEYS}
+    breaches_sensitive = {"count": 0}
     places: list[dict] = []
     private: list[str] = []
     phone_extra = {"partial": [], "breach": []}
@@ -175,14 +177,18 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
         if r.key in ACCOUNT_KEYS and r.state == "done":
             accounts.extend(r.extra.get("accounts", []))
             acc_sensitive[r.key] = r.extra.get("sensitive_count", 0)
-            out.append({"type": "accounts", "items": list(accounts), "sensitive_count": sum(acc_sensitive.values())})
+            acc_sens_items[r.key] = list(r.extra.get("sensitive_items", []))
+            out.append({"type": "accounts", "items": list(accounts), "sensitive_count": sum(acc_sensitive.values()),
+                        "sensitive_items": [i for k in ACCOUNT_KEYS for i in acc_sens_items[k]]})
         if r.key == "email" and r.state == "done":
             phone_extra["partial"] = r.extra.get("phone_partial", [])
         if r.key == "breaches" and r.state == "done":
             phone_extra["breach"] = r.extra.get("phone_breaches", [])
         if r.key == "breaches" and r.state == "done":
+            breaches_sensitive["count"] = r.extra.get("sensitive_count", 0)
             out.append({"type": "breaches", "items": r.extra.get("breaches", []),
-                        "sensitive_count": r.extra.get("sensitive_count", 0)})
+                        "sensitive_count": r.extra.get("sensitive_count", 0),
+                        "sensitive_items": r.extra.get("sensitive_items", [])})
         if r.key == "instagram" and r.state == "done":
             places.extend(r.extra.get("places", []))
             private.extend(u for u in r.extra.get("private", []) if u not in private)
@@ -280,7 +286,9 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             else:
                 yield {"type": "status", "text": "מנתחים את כל מה שמצאנו…"}
                 photos = await portrait_photos(store, client)
-                agen = analyzer(store, images, inp, settings, photos=photos)
+                # The AI gets only the total count of sensitive hits, never their names (D6).
+                agen = analyzer(store, images, inp, settings, photos=photos,
+                                sensitive_count=sum(acc_sensitive.values()) + breaches_sensitive["count"])
                 try:
                     while True:
                         left = total_deadline - loop.time()

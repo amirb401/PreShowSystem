@@ -129,7 +129,14 @@
   .igprof { display: flex; gap: 12px; align-items: center; }
   .igprof img { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; }
 
+  /* sensitive: closed by default, never printed */
+  .sens { padding: 14px 16px; margin-top: 18px; border-color: #f59e0b66; }
+  .sens summary { cursor: pointer; font-weight: 700; }
+  .sens p { margin: 8px 0 0; font-size: 14px; }
+  .sens li { word-break: break-word; }
+
   @media print {
+    #sensWrap { display: none !important; }
     body { background: #fff; color: #111; }
     .wrap { padding: 0; max-width: none; }
     header .lead, .steps, .note, .noprint, #step1, #stepC, .checklist, .prog { display: none !important; }
@@ -271,6 +278,11 @@
       <ul class="list" id="brList"></ul>
       <p class="muted hidden" id="brNone">המייל שלך לא הופיע באף דליפה מוכרת. יופי!</p>
     </div>
+    <details id="sensWrap" class="card sens noprint hidden">
+      <summary>⚠️ מידע רגיש</summary>
+      <p class="muted">אתרים בקטגוריה רגישה שבהם נמצאו חשבון או דליפה. רק את/ה רואה את זה; לא נכלל בקובץ ה-PDF, ולא נשלח לניתוח ה-AI.</p>
+      <ul class="list" id="sensList"></ul>
+    </details>
     <div id="plWrap" class="hidden">
       <div class="section-title">מקומות שפרסמת מהם</div>
       <ul class="list" id="plList"></ul>
@@ -306,7 +318,7 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { token: null, code: "", who: "", cands: [], confirmed: new Set() };
+  const state = { token: null, code: "", who: "", cands: [], confirmed: new Set(), sens: { accounts: [], breaches: [] } };
   const STEPS = ["step1", "stepC", "step3"];
   const ALL = ["step0", ...STEPS];
   const CAPS = { instagram: 2, facebook: 1, linkedin: 1 };
@@ -524,14 +536,16 @@
     return setInterval(tick, 1000);
   }
   function resetReport() {
+    ["facts", "tips", "sources", "checklist", "accList", "brList", "plList", "detList", "phList", "bdLinks", "sensList"].forEach((id) => $(id).replaceChildren());
+    ["tipsWrap", "srcWrap", "extra", "accWrap", "brWrap", "plWrap", "accSensitive", "brNone", "detWrap", "portrait", "phWrap", "phNone", "bdWrap", "sensWrap"].forEach((id) => $(id).classList.add("hidden"));
+    $("sensWrap").open = false;
+    state.sens = { accounts: [], breaches: [] };
     sources = new Map(); checkRows = {};
     if (prog) clearInterval(prog.timer);
     prog = { pct: 0, states: {}, facts: 0, timer: null };
     $("progPct").textContent = "0%"; $("progBar").style.width = "0%"; $("progText").textContent = "מתחילים…";
     prog.timer = startTimer();
-    ["facts", "tips", "sources", "checklist", "accList", "brList", "plList", "detList", "phList", "bdLinks"].forEach((id) => $(id).replaceChildren());
     $("err3").textContent = "";
-    ["tipsWrap", "srcWrap", "extra", "accWrap", "brWrap", "plWrap", "accSensitive", "brNone", "detWrap", "portrait", "phWrap", "phNone", "bdWrap"].forEach((id) => $(id).classList.add("hidden"));
     $("hibpTip").classList.remove("hidden");
     $("score").textContent = "?"; $("ring").style.setProperty("--p", 0);
     $("headline").textContent = "אנחנו מתחילים לקרוא אותך…";
@@ -641,9 +655,24 @@
       if (!a.certain) li.append(" ", el("small", null, "· לפי שם משתמש, ייתכן שלא שלך"));
       $("accList").appendChild(li);
     }
-    $("accSensitive").textContent = o.sensitive_count ? `רשום/ה ב-${o.sensitive_count} ${o.sensitive_count === 1 ? "אתר" : "אתרים"} בקטגוריה רגישה (לא מוצגים כאן).` : "";
+    $("accSensitive").textContent = o.sensitive_count ? `רשום/ה ב-${o.sensitive_count} ${o.sensitive_count === 1 ? "אתר" : "אתרים"} בקטגוריה רגישה (מופיעים בחלק 'מידע רגיש').` : "";
     $("accSensitive").classList.toggle("hidden", !o.sensitive_count);
     $("accWrap").classList.toggle("hidden", !(o.items || []).length && !o.sensitive_count);
+    state.sens.accounts = Array.isArray(o.sensitive_items) ? o.sensitive_items : [];
+    renderSensitive();
+  }
+  const SENS_SRC = { email: "רשום/ה עם המייל", accounts: "לפי שם משתמש, ייתכן שלא שלך", breaches: "דליפה" };
+  function renderSensitive() {
+    // Names only, as text: sensitive items never get links (D6).
+    const items = [...state.sens.accounts, ...state.sens.breaches];
+    const list = $("sensList");
+    list.replaceChildren();
+    for (const s of items) {
+      const li = el("li");
+      li.append(el("b", null, String(s.site || "")), " ", el("small", null, `· ${SENS_SRC[s.source] || SOURCES[s.source] || ""}${s.date ? " " + s.date : ""}`));
+      list.appendChild(li);
+    }
+    $("sensWrap").classList.toggle("hidden", !items.length);
   }
   function renderBreaches(o) {
     $("brList").replaceChildren();
@@ -651,9 +680,11 @@
       const li = el("li"); li.append(el("b", null, b.name), " ", el("small", null, `· ${b.date} · ${(b.data || []).join(", ")}`));
       $("brList").appendChild(li);
     }
-    if (o.sensitive_count) $("brList").appendChild(el("li", "muted", `ועוד ${o.sensitive_count} מאתרים בקטגוריה רגישה`));
+    if (o.sensitive_count) $("brList").appendChild(el("li", "muted", `ועוד ${o.sensitive_count} מאתרים בקטגוריה רגישה (מופיעים בחלק 'מידע רגיש')`));
     $("brNone").classList.toggle("hidden", !!((o.items || []).length || o.sensitive_count));
     $("brWrap").classList.remove("hidden");
+    state.sens.breaches = Array.isArray(o.sensitive_items) ? o.sensitive_items : [];
+    renderSensitive();
   }
   function renderPlaces(o) {
     $("plList").replaceChildren();

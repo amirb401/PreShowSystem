@@ -1,4 +1,5 @@
-"""Have I Been Pwned: breaches the email appeared in. Sensitive breaches are never named."""
+"""Have I Been Pwned: breaches the email appeared in. Sensitive breaches add no evidence (the AI never
+sees their names); they go to the page by name in `sensitive_items` (D6)."""
 import httpx
 
 from ..config import Settings
@@ -17,16 +18,14 @@ async def run(inp: ScanInput, settings: Settings, client: httpx.AsyncClient) -> 
                            params={"truncateResponse": "false"}, timeout=15,
                            headers={"hibp-api-key": settings.hibp_api_key, "user-agent": "exposure-scanner"})
     if res.status_code == 404:
-        return SourceResult(key="breaches", state="done", extra={"breaches": [], "sensitive_count": 0})
+        return SourceResult(key="breaches", state="done", extra={"breaches": [], "sensitive_count": 0, "sensitive_items": []})
     res.raise_for_status()
-    evidence, safe, n_sensitive, phone_breaches = [], [], 0, []
+    evidence, safe, sensitive_items, phone_breaches = [], [], [], []
     for b in res.json():
         name, date, data = str(b.get("Name", "")), str(b.get("BreachDate", "")), list(b.get("DataClasses") or [])
         sensitive = bool(b.get("IsSensitive")) or is_sensitive(name) or is_sensitive(str(b.get("Domain", "")))
         if sensitive:
-            n_sensitive += 1
-            evidence.append(Evidence(source="breaches", title="דליפה מאתר בקטגוריה רגישה", url="",
-                                     text=f"{date[:4]}: {', '.join(data)}", via="email", meta={"sensitive": True}))
+            sensitive_items.append({"site": str(b.get("Title") or name), "source": "breaches", "date": date[:4]})
             continue
         if any("phone" in str(d).lower() for d in data):
             phone_breaches.append({"name": str(b.get("Title") or name), "date": date})
@@ -35,5 +34,6 @@ async def run(inp: ScanInput, settings: Settings, client: httpx.AsyncClient) -> 
                                  url=f"https://haveibeenpwned.com/PwnedWebsites#{name}",
                                  text=f"{date}: {', '.join(data)}", via="email",
                                  meta={"date": date, "data": data, "sensitive": False}))
-    return SourceResult(key="breaches", state="done", evidence=evidence, count=len(evidence),
-                        extra={"breaches": safe, "sensitive_count": n_sensitive, "phone_breaches": phone_breaches})
+    return SourceResult(key="breaches", state="done", evidence=evidence, count=len(evidence) + len(sensitive_items),
+                        extra={"breaches": safe, "sensitive_count": len(sensitive_items), "sensitive_items": sensitive_items,
+                               "phone_breaches": phone_breaches})

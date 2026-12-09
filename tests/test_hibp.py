@@ -31,3 +31,11 @@ async def test_hibp_phone_breaches(respx_mock, settings, client):
     respx_mock.get(url__startswith="https://haveibeenpwned.com/").mock(return_value=httpx.Response(200, json=data))
     r = await hibp.run(ScanInput(email="d@x.co"), settings, client)
     assert r.extra["phone_breaches"] == [{"name": "Facebook", "date": "2019-08-01"}]
+
+
+async def test_hibp_sensitive_not_in_evidence(respx_mock, settings, client):
+    respx_mock.get(url__startswith="https://haveibeenpwned.com/").mock(return_value=httpx.Response(200, json=json.load(open("tests/fixtures/hibp.json"))))
+    r = await hibp.run(ScanInput(email="d@x.co"), settings, client)
+    assert [e.title for e in r.evidence] == ["Adobe"] and not any(e.meta.get("sensitive") for e in r.evidence)
+    assert r.extra["sensitive_items"] == [{"site": "Ashley Madison", "source": "breaches", "date": "2015"}]
+    assert r.extra["sensitive_count"] == 1

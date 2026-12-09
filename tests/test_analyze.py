@@ -84,3 +84,25 @@ def test_new_vias_described_in_hebrew():
                ev("accounts", "https://github.com/x", via="derived")])
     text = "\n".join(b["text"] for b in build_user_content(store, [], ScanInput(name="Dana")) if b["type"] == "text")
     assert "התאמת תמונה באתר אחר" in text and "דף שמזכיר את המשתמש" in text and "שם משתמש שנמצא דרך חשבון אחר" in text
+
+
+def test_sensitive_count_line_only_when_positive():
+    def text(n):
+        return " ".join(b["text"] for b in build_user_content(EvidenceStore(), [], ScanInput(name="Dana"), sensitive_count=n) if b["type"] == "text")
+    assert "נמצאו 3 חשבונות או דליפות באתרים בקטגוריה רגישה. השמות לא נמסרים לך." in text(3)
+    assert "בקטגוריה רגישה" not in text(0)
+
+
+def test_prompt_has_sensitive_count_rule():
+    assert "השמות לא נמסרים לך" in SYSTEM_PROMPT and "יש מקור שעלול לחשוף עליך מידע אישי רגיש" in SYSTEM_PROMPT
+
+
+async def test_stream_findings_passes_sensitive_count(monkeypatch, settings):
+    seen = {}
+
+    async def fake_text(s, content):
+        seen["t"] = " ".join(b.get("text", "") for b in content)
+        yield '{"type":"summary","score":2,"headline":"h"}'
+    monkeypatch.setattr("app.analyze._text_stream", fake_text)
+    out = [o async for o in stream_findings(EvidenceStore(), [], ScanInput(name="Dana"), settings, sensitive_count=2)]
+    assert out[-1]["type"] == "summary" and "נמצאו 2 חשבונות" in seen["t"]
