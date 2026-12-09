@@ -24,14 +24,17 @@ async def run(urls: list[str], settings: Settings, client: httpx.AsyncClient, vi
     except (httpx.HTTPError, ValueError) as e:
         log.warning("Apify facebook failed: %s", type(e).__name__)
         items = []
-    evidence = []
+    evidence, timestamps = [], []
     for p in items:
         url = str(p.get("url") or p.get("postUrl") or "")
         if not url.startswith("https://"):
             continue
-        date = str(p.get("time") or p.get("timestamp") or "")[:10]
+        ts = str(p.get("time") or p.get("timestamp") or "")
+        date = ts[:10]
+        if ts:
+            timestamps.append(ts)
         evidence.append(Evidence(source="facebook", title=f"פוסט בפייסבוק {date}", url=url,
                                  text=f"date: {date} | {str(p.get('text') or '')[:400]}", via=via,
-                                 meta={"date": date, "text": str(p.get("text") or "")[:400]}))
+                                 meta={"date": date, "timestamp": ts, "text": str(p.get("text") or "")[:400]}))
     return SourceResult(key="facebook", state="done", evidence=evidence, count=len(evidence),
-                        note="" if evidence else NOT_PUBLIC)
+                        note="" if evidence else NOT_PUBLIC, extra={"timestamps": timestamps})

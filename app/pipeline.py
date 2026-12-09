@@ -15,6 +15,7 @@ from .analyze import stream_findings
 from .candidates import fetch_image
 from .config import Settings
 from .birthday import detect_birthday
+from .habits import compute_habits
 from .evidence import PREFIX, Evidence, EvidenceStore, norm_url, profile_handle, social_candidates
 from .inputs import ScanInput
 from .phone import mask_phone
@@ -233,6 +234,7 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
     acc_sens_items: dict[str, list[dict]] = {k: [] for k in ACCOUNT_KEYS}
     breaches_sensitive = {"count": 0}
     places: list[dict] = []
+    timestamps: list[str] = []
     private: list[str] = []
     phone_extra = {"partial": [], "breach": []}
     tasks: dict[asyncio.Task, str] = {}  # running tasks drain() still reports on
@@ -275,6 +277,8 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             out.append({"type": "breaches", "items": r.extra.get("breaches", []),
                         "sensitive_count": r.extra.get("sensitive_count", 0),
                         "sensitive_items": r.extra.get("sensitive_items", [])})
+        if r.key in ("instagram", "facebook") and r.state == "done":
+            timestamps.extend(t for t in r.extra.get("timestamps", []) if isinstance(t, str))
         if r.key == "instagram" and r.state == "done":
             places.extend(r.extra.get("places", []))
             private.extend(u for u in r.extra.get("private", []) if u not in private)
@@ -357,6 +361,11 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             items, count = acc_sensitive_merged()
             yield {"type": "accounts", "items": final, "sensitive_count": count, "sensitive_items": items}
 
+        # ---- Posting habits, from the timestamps of the user's own posts
+        habits = compute_habits(timestamps)
+        if habits:
+            yield {"type": "habits", **habits}
+
         # ---- Phone exposure, from everything collected so far
         yield {"type": "phone", "items": text_exposure(store, inp.phone) + partial_items(phone_extra["partial"])
                + breach_items(phone_extra["breach"])}
@@ -380,7 +389,7 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             photos = await portrait_photos(store, client)
             # The AI gets only the total count of sensitive hits, never their names (D6).
             agen = analyzer(store, images, inp, settings, photos=photos,
-                            sensitive_count=acc_sensitive_merged()[1] + breaches_sensitive["count"])
+                            sensitive_count=acc_sensitive_merged()[1] + breaches_sensitive["count"], habits=habits)
             try:
                 while True:
                     left = total_deadline - loop.time()

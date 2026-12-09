@@ -654,3 +654,39 @@ async def test_cancel_wait_is_bounded(settings, monkeypatch):
     assert _final(evs, "accounts")["note"] == "timeout" and evs[-1] == {"type": "done"}
     release.set()  # let the stubborn task end so the loop closes clean
     await asyncio.sleep(0.01)
+
+
+def _thursday_evenings(n=12):
+    return [f"2026-01-{d:02d}T18:30:00Z" for d in (1, 8, 15, 22, 29)] * 2 + ["2026-01-05T06:00:00Z", "2026-01-12T06:00:00Z"][: n - 10]
+
+
+async def test_habits_event_and_analyzer(settings):
+    seen = {}
+    async def an(store, images, inp, settings, **kw):
+        seen.update(kw)
+        yield {"type": "summary", "score": 3, "headline": "h"}
+    srcs, _ = make_sources(instagram={"result": SourceResult("instagram", "done", [], 0, extra={"places": [], "private": [], "timestamps": _thursday_evenings()})})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=an))
+    h = next(e for e in evs if e["type"] == "habits")
+    assert h["n_posts"] == 12 and h["top_days"][0] == "Thursday"
+    assert seen["habits"]["n_posts"] == 12
+    types = [e["type"] for e in evs]
+    assert types.index("habits") < types.index("phone") and types.count("phone") == 1
+
+
+async def test_habits_combine_instagram_and_facebook(settings):
+    srcs, _ = make_sources(
+        instagram={"result": SourceResult("instagram", "done", [], 0, extra={"places": [], "private": [], "timestamps": _thursday_evenings()[:6]})},
+        facebook={"result": SourceResult("facebook", "done", [], 0, extra={"timestamps": _thursday_evenings()[6:]})})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer, confirmed=["https://www.facebook.com/dana.levi"]))
+    assert next(e for e in evs if e["type"] == "habits")["n_posts"] == 12
+
+
+async def test_no_habits_under_10_posts(settings):
+    seen = {}
+    async def an(store, images, inp, settings, **kw):
+        seen.update(kw)
+        yield {"type": "summary", "score": 3, "headline": "h"}
+    srcs, _ = make_sources(instagram={"result": SourceResult("instagram", "done", [], 0, extra={"places": [], "private": [], "timestamps": _thursday_evenings()[:9]})})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=an))
+    assert not [e for e in evs if e["type"] == "habits"] and seen["habits"] is None

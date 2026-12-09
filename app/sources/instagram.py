@@ -45,10 +45,17 @@ async def run(urls: list[str], settings: Settings, client: httpx.AsyncClient, vi
     posts = [] if isinstance(posts, Exception) else posts
     via_by_handle = {_handle(u): v for u, v in via.items()}
 
-    def via_for(username: str) -> str:
-        return via_by_handle.get(username.lower(), "provided")
+    def via_for(owner: str) -> str:
+        """A known owner maps to its via; an empty owner in a single-handle batch gets that handle's via.
+        Anything else (a collab or someone else's post) is derived, never "provided"."""
+        owner = owner.lower()
+        if owner in via_by_handle:
+            return via_by_handle[owner]
+        if not owner and len(via_by_handle) == 1:
+            return next(iter(via_by_handle.values()))
+        return "derived"
 
-    evidence, private, places = [], [], []
+    evidence, private, places, timestamps = [], [], [], []
     for d in details:
         u = str(d.get("username") or "")
         if d.get("private"):
@@ -71,14 +78,22 @@ async def run(urls: list[str], settings: Settings, client: httpx.AsyncClient, vi
         tagged = ", ".join(str(t.get("username") or t.get("full_name") or "")
                            for t in (p.get("taggedUsers") or []) if isinstance(t, dict))
         mentions = ", ".join("@" + str(m) for m in (p.get("mentions") or []) if m)
+        comments = [f"{c.get('ownerUsername') or ''}: {str(c['text'])[:150]}"
+                    for c in (p.get("latestComments") or []) if isinstance(c, dict) and c.get("text")][:5]
         text = (f"date: {date} | place: {loc} | tagged: {tagged} | mentions: {mentions}"
                 f" | caption: {str(p.get('caption') or '')[:300]}")
+        if comments:
+            text += " | comments: " + " / ".join(comments)
+        ts = str(p.get("timestamp") or "")
+        post_via = via_for(str(p.get("ownerUsername") or ""))
         evidence.append(Evidence(source="instagram", title=f"פוסט באינסטגרם {date}", url=url, text=text,
-                                 via=via_for(str(p.get("ownerUsername") or "")), meta={"kind": "post", "date": date, "place": loc,
+                                 via=post_via, meta={"kind": "post", "date": date, "place": loc,
                                        "caption": str(p.get("caption") or "")[:300], "tagged": tagged,
-                                       "image": str(p.get("displayUrl") or "")}))
+                                       "image": str(p.get("displayUrl") or ""), "timestamp": ts, "comments": comments}))
+        if ts and post_via != "derived":  # a collab or someone else's post says nothing about the user's habits
+            timestamps.append(ts)
         if loc:
             places.append({"place": loc, "date": date, "url": url})
     note = ("חשבון פרטי: " + ", ".join("@" + u for u in private)) if private else ""
     return SourceResult(key="instagram", state="done", evidence=evidence, count=len(evidence), note=note,
-                        extra={"places": places, "private": private})
+                        extra={"places": places, "private": private, "timestamps": timestamps})

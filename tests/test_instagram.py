@@ -87,3 +87,43 @@ async def test_post_image_in_meta(respx_mock, settings, client):
     mock(respx_mock, load("ig_details.json"), posts)
     r = await instagram.run(["https://www.instagram.com/me/"], settings, client)
     assert next(e for e in r.evidence if e.url.endswith("/AAA/")).meta["image"] == "https://x.cdninstagram.com/post.jpg"
+
+
+async def test_comments_and_timestamps(respx_mock, settings, client):
+    mock(respx_mock, load("ig_details.json"), load("ig_posts.json"))
+    r = await instagram.run(["https://www.instagram.com/me/"], settings, client, via={"https://www.instagram.com/me/": "provided"})
+    post = next(e for e in r.evidence if e.url.endswith("/AAA/"))
+    assert len(post.meta["comments"]) == 2 and post.meta["comments"][0] == "noa_levi: Gorgeous!"
+    assert "comments: noa_levi: Gorgeous! / tal_cohen: Wish I was there" in post.text
+    assert post.meta["timestamp"] == "2026-08-01T18:00:00.000Z" and post.meta["date"] == "2026-08-01"
+    assert "2025-07-15T10:00:00.000Z" in r.extra["timestamps"] and len(r.extra["timestamps"]) == 3
+    assert "comments:" not in next(e for e in r.evidence if e.url.endswith("/BBB/")).text
+
+
+async def test_comments_capped_and_truncated(respx_mock, settings, client):
+    posts = [{"ownerUsername": "me", "url": "https://www.instagram.com/p/EEE/", "timestamp": "2026-10-01T19:00:00.000Z",
+              "latestComments": [{"ownerUsername": f"u{i}", "text": "x" * 400} for i in range(8)] + ["junk"]}]
+    mock(respx_mock, load("ig_details.json"), posts)
+    r = await instagram.run(["https://www.instagram.com/me/"], settings, client)
+    c = next(e for e in r.evidence if e.url.endswith("/EEE/")).meta["comments"]
+    assert len(c) == 5 and c[0] == "u0: " + "x" * 150
+
+
+async def test_collab_post_not_provided(respx_mock, settings, client):
+    posts = load("ig_posts.json"); posts[0]["ownerUsername"] = "brand_x"
+    mock(respx_mock, load("ig_details.json"), posts)
+    r = await instagram.run(["https://www.instagram.com/dl/"], settings, client,
+                            via={"https://www.instagram.com/dl/": "provided"})
+    by = {e.url.rsplit("/", 2)[-2]: e.via for e in r.evidence if e.meta.get("kind") == "post"}
+    assert by["AAA"] == "derived" and by["BBB"] == "derived"  # owners "me"/"brand_x" are not the scanned handle "dl"
+    assert "2026-08-01T18:00:00.000Z" not in r.extra["timestamps"]  # someone else's post is not the user's habit
+
+
+async def test_owner_via_mapping(respx_mock, settings, client):
+    posts = load("ig_posts.json"); posts[1]["ownerUsername"] = ""; posts[2]["ownerUsername"] = "other"
+    mock(respx_mock, [], posts)
+    one = await instagram.run(["https://www.instagram.com/me/"], settings, client, via={"https://www.instagram.com/me/": "phone"})
+    assert [e.via for e in one.evidence] == ["phone", "phone", "derived"]  # known, empty owner in single batch, unknown
+    two = await instagram.run(["https://www.instagram.com/me/", "https://www.instagram.com/ann/"], settings, client,
+                              via={"https://www.instagram.com/me/": "phone", "https://www.instagram.com/ann/": "provided"})
+    assert [e.via for e in two.evidence] == ["phone", "derived", "derived"]

@@ -62,8 +62,15 @@ _VIA_HE = {"name": "השם", "phone": "מספר הטלפון", "email": "המי�
 _ORDER = ["google", "linkedin", "photos", "email", "gravatar", "breaches", "accounts", "instagram", "facebook"]
 
 
+def _habits_line(habits: dict | None) -> str:
+    if not habits:
+        return ""
+    return (f"הרגלי פרסום (לפי {habits['n_posts']} פוסטים): רוב הפוסטים בימים {', '.join(habits['top_days'])} "
+            f"({round(habits['share'] * 100)}%), בעיקר בשעות {', '.join(habits['top_hours'])}.")
+
+
 def build_user_content(store: EvidenceStore, images: list[dict], inp: ScanInput, photos=(),
-                       sensitive_count: int = 0) -> list[dict]:
+                       sensitive_count: int = 0, habits: dict | None = None) -> list[dict]:
     blocks: list[dict] = []
     for i, img in enumerate(images, 1):
         blocks.append({"type": "text", "text": f"[S{i}] צילום מסך {i}:"})
@@ -94,5 +101,6 @@ def build_user_content(store: EvidenceStore, images: list[dict], inp: ScanInput,
     evidence_text = "\n\n".join(lines) if lines else "לא נמצאו ראיות במקורות האוטומטיים."
     if sensitive_count > 0:  # only a count: sensitive site names never reach the AI (D6)
         evidence_text += f"\n\nנמצאו {sensitive_count} חשבונות או דליפות באתרים בקטגוריה רגישה. השמות לא נמסרים לך."
-    blocks.append({"type": "text", "text": f"{header}\n\nהראיות:\n{evidence_text}\n\nהפק את הדוח לפי הפורמט."})
+    tail = "\n\n".join(x for x in (_habits_line(habits), "הפק את הדוח לפי הפורמט.") if x)
+    blocks.append({"type": "text", "text": f"{header}\n\nהראיות:\n{evidence_text}\n\n{tail}"})
     return blocks

@@ -23,3 +23,9 @@ async def test_facebook_meta_text(respx_mock, settings, client):
     respx_mock.post(url__startswith=ACTOR).mock(return_value=httpx.Response(200, json=json.load(open("tests/fixtures/fb_posts.json"))))
     r = await facebook.run(["https://www.facebook.com/dana.levi"], settings, client)
     assert r.evidence[0].meta["text"] == "Happy birthday mom!" and r.evidence[0].meta["date"] == "2026-03-01"
+
+
+async def test_facebook_timestamps(respx_mock, settings, client):
+    respx_mock.post(url__startswith=ACTOR).mock(return_value=httpx.Response(200, json=json.load(open("tests/fixtures/fb_posts.json"))))
+    r = await facebook.run(["https://www.facebook.com/dana.levi"], settings, client)
+    assert r.extra["timestamps"] == ["2026-03-01T12:00:00.000Z"] and r.evidence[0].meta["timestamp"] == "2026-03-01T12:00:00.000Z"

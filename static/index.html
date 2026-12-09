@@ -288,6 +288,11 @@
       <ul class="list" id="plList"></ul>
     </div>
 
+    <div id="habitsWrap" class="hidden">
+      <div class="section-title">🕒 מתי את/ה מפרסם/ת</div>
+      <ul class="list" id="habitsList"></ul>
+    </div>
+
     <div id="tipsWrap" class="hidden">
       <div class="section-title">מה לעשות עכשיו</div>
       <ol class="tips" id="tips"></ol>
@@ -536,8 +541,8 @@
     return setInterval(tick, 1000);
   }
   function resetReport() {
-    ["facts", "tips", "sources", "checklist", "accList", "brList", "plList", "detList", "phList", "bdLinks", "sensList"].forEach((id) => $(id).replaceChildren());
-    ["tipsWrap", "srcWrap", "extra", "accWrap", "brWrap", "plWrap", "accSensitive", "brNone", "detWrap", "portrait", "phWrap", "phNone", "bdWrap", "sensWrap"].forEach((id) => $(id).classList.add("hidden"));
+    ["facts", "tips", "sources", "checklist", "accList", "brList", "plList", "detList", "phList", "bdLinks", "sensList", "habitsList"].forEach((id) => $(id).replaceChildren());
+    ["tipsWrap", "srcWrap", "extra", "accWrap", "brWrap", "plWrap", "accSensitive", "brNone", "detWrap", "portrait", "phWrap", "phNone", "bdWrap", "sensWrap", "habitsWrap"].forEach((id) => $(id).classList.add("hidden"));
     $("sensWrap").open = false;
     state.sens = { accounts: [], breaches: [] };
     sources = new Map(); checkRows = {};
@@ -740,6 +745,16 @@
     (o.urls || []).forEach((u, i) => { if (safeUrl(u)) { const li = el("li"); li.append(link(u, `פוסט ${i + 1}`)); $("bdLinks").appendChild(li); } });
     $("bdWrap").classList.remove("hidden");
   }
+  const DAY_HE = { Sunday: "ראשון", Monday: "שני", Tuesday: "שלישי", Wednesday: "רביעי", Thursday: "חמישי", Friday: "שישי", Saturday: "שבת" };
+  function renderHabits(o) {
+    const list = $("habitsList"); list.replaceChildren();
+    const days = (o.top_days || []).map((d) => DAY_HE[d] || String(d));
+    const hours = (o.top_hours || []).map(String);
+    const share = Math.round((Number(o.share) || 0) * 100);
+    if (days.length) list.appendChild(el("li", null, `${share}% מתוך ${Number(o.n_posts) || 0} הפוסטים שבדקנו עלו ${days.map((d) => (d === "שבת" ? "בשבת" : `ביום ${d}`)).join(" ו")}.`));
+    if (hours.length) list.appendChild(el("li", null, `השעות שבהן את/ה הכי פעיל/ה: ${hours.join(", ")}.`));
+    $("habitsWrap").classList.toggle("hidden", !list.childNodes.length);
+  }
   function renderPhone(o) {
     $("phList").replaceChildren();
     for (const i of o.items || []) {
@@ -793,6 +808,7 @@
     else if (o.type === "details") renderDetails(o);
     else if (o.type === "phone") renderPhone(o);
     else if (o.type === "birthday") renderBirthday(o);
+    else if (o.type === "habits") renderHabits(o);
     else if (o.type === "portrait") {
       $("portraitLook").textContent = o.appearance || "";
       $("portraitLife").textContent = o.life || "";

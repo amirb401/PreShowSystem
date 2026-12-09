@@ -122,3 +122,24 @@ def test_prompt_renders_likely_you_and_via_username():
 def test_prompt_a_legend_and_single_sensitive_rule():
     assert "אם ראיה A לא מסומנת likely_you, כתוב 'ייתכן ש...' וסמן confidence low" in SYSTEM_PROMPT
     assert SYSTEM_PROMPT.count("יש מקור שעלול לחשוף עליך מידע אישי רגיש") == 1
+
+
+H = {"n_posts": 12, "top_days": ["Thursday", "Monday"], "top_hours": ["20:00", "08:00"], "share": 0.83}
+
+
+def test_habits_line_in_content():
+    from app.prompt import _habits_line
+    t = build_user_content(EvidenceStore(), [], ScanInput(name="D"), habits=H)[-1]["text"]
+    assert "הרגלי פרסום" in t and "12 פוסטים" in t and "20:00" in t
+    assert "הרגלי פרסום" not in build_user_content(EvidenceStore(), [], ScanInput(name="D"))[-1]["text"]
+    assert _habits_line(None) == ""
+
+
+async def test_stream_findings_passes_habits(monkeypatch, settings):
+    seen = {}
+    async def fake(s, content):
+        seen["t"] = " ".join(b.get("text", "") for b in content)
+        yield '{"type":"summary","score":3,"headline":"h"}\n'
+    monkeypatch.setattr("app.analyze._text_stream", fake)
+    out = [o async for o in stream_findings(EvidenceStore(), [], ScanInput(name="Dana"), settings, habits=H)]
+    assert out[-1]["type"] == "summary" and "הרגלי פרסום" in seen["t"]

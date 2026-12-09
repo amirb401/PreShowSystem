@@ -111,8 +111,8 @@ async def _gemini_text_stream(settings: Settings, content: list[dict]) -> AsyncI
 
 
 async def stream_findings(store: EvidenceStore, images: list[dict], inp: ScanInput, settings: Settings,
-                          photos=(), sensitive_count: int = 0) -> AsyncIterator[dict]:
-    content = build_user_content(store, images, inp, photos, sensitive_count=sensitive_count)
+                          photos=(), sensitive_count: int = 0, habits: dict | None = None) -> AsyncIterator[dict]:
+    content = build_user_content(store, images, inp, photos, sensitive_count=sensitive_count, habits=habits)
     buf = ""
     source = _gemini_text_stream if settings.ai_provider == "gemini" else _text_stream
     async for piece in source(settings, content):
