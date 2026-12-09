@@ -45,11 +45,14 @@ async def run(urls: list[str], settings: Settings, client: httpx.AsyncClient) ->
         raise SkipSource("אין כתובות לבדיקה")
     urls = list(dict.fromkeys(urls))
     tasks = [asyncio.create_task(_fetch(client, u)) for u in urls]
-    _, pending = await asyncio.wait(tasks, timeout=TOTAL_TIMEOUT)
-    for t in pending:
-        t.cancel()
-    if pending:
-        await asyncio.gather(*pending, return_exceptions=True)
+    try:
+        _, pending = await asyncio.wait(tasks, timeout=TOTAL_TIMEOUT)
+    finally:  # also when run itself is cancelled: no fetch outlives it
+        unfinished = [t for t in tasks if not t.done()]
+        for t in unfinished:
+            t.cancel()
+        if unfinished:
+            await asyncio.gather(*unfinished, return_exceptions=True)
     archive, errors = [], []
     for t in tasks:
         if t in pending:

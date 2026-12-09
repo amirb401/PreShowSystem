@@ -16,7 +16,8 @@ from .candidates import fetch_image
 from .config import Settings
 from .birthday import detect_birthday
 from .habits import compute_habits
-from .evidence import PREFIX, Evidence, EvidenceStore, archive_candidates, norm_url, profile_handle, social_candidates
+from .evidence import (ARCHIVE_CAP, PREFIX, Evidence, EvidenceStore, archive_candidates, norm_url, profile_handle,
+                       social_candidates)
 from .inputs import ScanInput
 from .phone import mask_phone
 from .phone_checks import breach_items, numint_items, partial_items, text_exposure
@@ -26,13 +27,18 @@ from .sources.base import SkipSource, SourceResult
 
 log = logging.getLogger(__name__)
 
-DEADLINE_S = 110.0        # sources (stages 1-2)
-TOTAL_DEADLINE_S = 170.0  # whole scan including the AI report
-TIMEOUTS = {"google": 15, "email": 60, "accounts": 100, "breaches": 15, "instagram": 120, "facebook": 120, "photos": 50, "linkedin": 30, "gravatar": 10, "phone": 45, "wayback": 20}
+DEADLINE_S = 210.0        # collection: stage 1 and every follow-up (D2)
+TOTAL_DEADLINE_S = 300.0  # whole scan including the AI report
+TIMEOUTS = {"google": 15, "email": 60, "accounts": 125, "breaches": 15, "phone": 45, "gravatar": 10, "instagram": 120,
+            "facebook": 120, "photos": 50, "linkedin": 30, "wayback": 20, "google_account": 60}
 IG_CAP = 2
 ACCOUNT_KEYS = ("email", "accounts", "gravatar", "phone")  # email first: its sensitive entry wins a same-site duplicate
 HIBP_ENABLED = False  # Have I Been Pwned is switched off for now; flip to True to bring it back
 FB_CAP = 1
+# Follow-ups start as soon as a qualifying URL arrives. Caps hold across the whole scan and each URL
+# runs once. Event contract: a follow-up key may go running -> final more than once (a later batch can
+# start after an earlier one ended); its last source event is its state, counts summed over batches.
+FOLLOWUP_CAPS = {"instagram": IG_CAP, "facebook": FB_CAP, "photos": lens.MAX_PHOTOS, "wayback": ARCHIVE_CAP}
 CANCEL_WAIT_S = 5  # cancelled tasks get this long to finish before we stop waiting
 
 
@@ -121,6 +127,12 @@ def stage1_instagram(inp: ScanInput, conf_ig: list[str]) -> list[str]:
     typed = [f"https://www.instagram.com/{u}/" for u in inp.usernames]
     typed_handles = {_handle(x) for x in typed}
     return ([u for u in conf_ig if _handle(u) not in typed_handles] + typed)[:IG_CAP]
+
+
+def _launch_key(key: str, url: str) -> str:
+    """Identity of a follow-up URL: the profile handle for Instagram/Facebook, else the normalized URL."""
+    h = profile_handle(url, key) if key in ("instagram", "facebook") else None
+    return f"{key}:{h}" if h else norm_url(url)
 
 
 def _handle(url: str) -> str:
@@ -260,9 +272,28 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
                 items.append(i)
         return items, sum(acc_sensitive.values()) - dupes
 
-    def result_events(r: SourceResult) -> list[dict]:
+    launched: dict[str, set[str]] = {k: set() for k in FOLLOWUP_CAPS}  # every URL started, per key
+    inflight = {k: 0 for k in FOLLOWUP_CAPS}
+    fu_results: dict[str, list[SourceResult]] = {k: [] for k in FOLLOWUP_CAPS}
+
+    def source_event(key: str, r: SourceResult) -> dict | None:
+        """A follow-up key reports once all its batches have ended: done if any batch was done."""
+        if key not in FOLLOWUP_CAPS:
+            return {"type": "source", "key": key, "state": r.state, "count": r.count, "note": r.note}
+        fu_results[key].append(r)
+        inflight[key] -= 1
+        if inflight[key]:
+            return None
+        rs = fu_results[key]
+        if ok := [x for x in rs if x.state == "done"]:
+            return {"type": "source", "key": key, "state": "done", "count": sum(x.count for x in ok),
+                    "note": next((x.note for x in ok if x.note), "")}
+        pick = next((x for x in rs if x.state == "failed"), rs[0])
+        return {"type": "source", "key": key, "state": pick.state, "count": 0, "note": pick.note}
+
+    def result_events(key: str, r: SourceResult) -> list[dict]:
         store.add(r.evidence)
-        out = [{"type": "source", "key": r.key, "state": r.state, "count": r.count, "note": r.note}]
+        out = [s] if (s := source_event(key, r)) else []
         if r.key in ACCOUNT_KEYS and r.state == "done":
             accounts.extend(r.extra.get("accounts", []))
             acc_sensitive[r.key] = r.extra.get("sensitive_count", 0)
@@ -295,79 +326,85 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
     client = httpx.AsyncClient(follow_redirects=True)
     base_ctx = {"inp": inp, "settings": settings, "client": client, "tmp_dir": tmp.name, "urls": [], "via": {}}
 
-    def start(key: str, **extra) -> dict:
+    def start(key: str, **extra) -> dict | None:
+        """Starts a source. A follow-up key reports running only on its idle-to-busy transition."""
         t = asyncio.create_task(_run_one(key, sources[key], {**base_ctx, **extra}))
         tasks[t] = key
         spawned.append(t)
+        if key in FOLLOWUP_CAPS:
+            launched[key].update(_launch_key(key, u) for u in extra["urls"])
+            inflight[key] += 1
+            if inflight[key] > 1:
+                return None
         return {"type": "source", "key": key, "state": "running"}
 
+    def followup_candidates(key: str) -> list[str]:
+        """Only strong, own pages: never Lens matches, LinkedIn mentions or Maigret recursive hits."""
+        if key == "instagram":  # D1: an exact handle is the only Instagram account (started in stage 1)
+            return [] if inp.instagram else social_candidates(store, "instagram", [])
+        if key == "facebook":
+            return [] if conf_fb else social_candidates(store, "facebook", [])
+        if key == "photos":  # where else do the user's own profile pictures appear?
+            return [e.meta["pic"] for e in store.all() if e.source == "instagram" and e.via == "provided"
+                    and e.meta.get("kind") == "profile" and e.meta.get("pic")]
+        return archive_candidates(store, inp, conf_ig + conf_fb + conf_li)  # the user's own pages in the Archive
+
+    def launch_followups() -> list[dict]:
+        """Starts every new qualifying URL, per key, within the caps, while collection time is left."""
+        if loop.time() >= deadline:
+            return []
+        via_of = {e.url: e.via for e in store.all()}
+        out = []
+        for key, cap in FOLLOWUP_CAPS.items():
+            seen, fresh = set(launched[key]), []
+            for u in followup_candidates(key):
+                if (k := _launch_key(key, u)) and k not in seen and len(seen) < cap:
+                    seen.add(k)
+                    fresh.append(u)
+            if not fresh:
+                continue
+            via = {"via": {u: via_of.get(u, "username") for u in fresh}} if key in ("instagram", "facebook") else {}
+            if (e := start(key, urls=fresh, **via)) is not None:
+                out.append(e)
+        return out
+
     async def drain():
-        """Yield events as tasks finish; on the overall deadline, cancel the rest as timed out."""
-        pending = set(tasks)
-        while pending:
-            remaining = deadline - loop.time()
-            done, pending = await asyncio.wait(pending, timeout=max(0, remaining),
-                                               return_when=asyncio.FIRST_COMPLETED)
+        """Yield events as tasks finish, starting follow-ups as their URLs arrive; on the overall
+        deadline, cancel the rest as timed out."""
+        while tasks:
+            done, _ = await asyncio.wait(set(tasks), timeout=max(0, deadline - loop.time()),
+                                         return_when=asyncio.FIRST_COMPLETED)
             for t in done:
-                tasks.pop(t, None)
+                key = tasks.pop(t)
                 r = t.result()
-                for e in result_events(r):
+                for e in result_events(key, r) + launch_followups():  # follow-ups start before details load
                     yield e
                 if (d := await details_event(r, client)) is not None:
                     yield d
-            if not done and pending:
-                for t in pending:  # cancelled, not awaited here: cleanup waits for them, bounded
+            if not done:
+                for t in list(tasks):  # cancelled, not awaited here: cleanup waits for them, bounded
                     t.cancel()
                     key = tasks.pop(t)
-                    for e in result_events(SourceResult(key=key, state="failed", note="timeout")):
+                    for e in result_events(key, SourceResult(key=key, state="failed", note="timeout")):
                         yield e
-                pending = set()
 
     try:
-        # ---- Stage 1
+        # ---- Stage 1, then follow-ups (Instagram, Facebook, photos, Wayback) as qualifying URLs arrive
         conf_ig, conf_fb = filter_confirmed(confirmed)
+        conf_li = filter_linkedin(confirmed)
         ig_urls = stage1_instagram(inp, conf_ig)
         starts = [start(k) for k in ("google", "accounts", "email", "gravatar", "phone") + (("breaches",) if HIBP_ENABLED else ())]
         if ig_urls:
             starts.append(start("instagram", urls=ig_urls, via={u: "provided" for u in ig_urls}))
         if conf_fb:
             starts.append(start("facebook", urls=conf_fb, via={u: "provided" for u in conf_fb}))
-        if conf_li := filter_linkedin(confirmed):
+        if conf_li:
             starts.append(start("linkedin", urls=conf_li))
-        for e in starts:
-            yield e
+        for e in starts + launch_followups():
+            if e is not None:
+                yield e
         async for e in drain():
             yield e
-
-        # ---- Stage 2: social accounts discovered through strong identifiers only
-        scraped = {_handle(u) for u in ig_urls}
-        more_ig = [u for u in social_candidates(store, "instagram", []) if _handle(u) not in scraped]
-        more_ig = [] if inp.instagram else more_ig[:max(0, IG_CAP - len(ig_urls))]
-        fb = [] if conf_fb else social_candidates(store, "facebook", [])
-        via_of = {e.url: e.via for e in store.all()}
-        stage2 = []
-        if more_ig and loop.time() < deadline:
-            stage2.append(start("instagram", urls=more_ig, via={u: via_of.get(u, "username") for u in more_ig}))
-        if fb and loop.time() < deadline:
-            stage2.append(start("facebook", urls=fb, via={u: via_of.get(u, "username") for u in fb}))
-        for e in stage2:
-            yield e
-        async for e in drain():
-            yield e
-
-        # ---- Stage 2b: where else do the user's own profile pictures appear?
-        own_pics = [e.meta["pic"] for e in store.all()
-                    if e.source == "instagram" and e.via == "provided" and e.meta.get("kind") == "profile" and e.meta.get("pic")]
-        if own_pics and loop.time() < deadline:
-            yield start("photos", urls=own_pics)
-            async for e in drain():
-                yield e
-
-        # ---- Stage 2c: the user's own pages in the Internet Archive
-        if (arch := archive_candidates(store, inp, conf_ig + conf_fb + conf_li)) and loop.time() < deadline:
-            yield start("wayback", urls=arch)
-            async for e in drain():
-                yield e
 
         # ---- Accounts again: a link to a profile confirmed later (e.g. Instagram) can mark an account likely_you
         if accounts and (final := accounts_items(accounts, store)) != last_accounts["items"]:

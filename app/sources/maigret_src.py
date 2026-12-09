@@ -18,7 +18,8 @@ from ..matching import name_matches, name_score
 from ..sensitive import is_sensitive
 from .base import SkipSource, SourceResult
 
-TOP_SITES = 300  # 500 sites could exceed the source deadline for very active usernames
+TOP_SITES = 500  # D2: depth over speed; with --timeout 10 this fits the 120 s tool budget
+ENRICH_ARGS = ["--enrich"]  # secondary API/JSON endpoints: ~1 s more per username
 BADGE_SCORE = 0.85  # fuzzy name match: only for the "כנראה שלך" badge and its order (D5)
 TIMEOUT_NOTE = "הסריקה של Maigret הופסקה מפאת זמן; מוצגות תוצאות חלקיות"
 _FIELD_ALIASES = {
@@ -69,15 +70,15 @@ def _read_reports(folder: Path) -> list[tuple[str, list[dict]]]:
     return reports
 
 
-async def run(inp: ScanInput, settings: Settings, tmp_dir: Path, timeout: float = 115) -> SourceResult:
+async def run(inp: ScanInput, settings: Settings, tmp_dir: Path, timeout: float = 120) -> SourceResult:
     if not inp.usernames:
         raise SkipSource("לא הוזן שם משתמש")
     cmd = tools.resolve_cmd(settings.maigret_cmd, "maigret") or [sys.executable, "-m", "maigret"]
     folder_of = {u: Path(tmp_dir) / "maigret" / u for u in inp.usernames}
 
     def argv_for(u: str) -> list[str]:
-        return [*cmd, u, "--json", "simple", "--top-sites", str(TOP_SITES), "--timeout", "7",
-                "--no-progressbar", "--no-color", "--folderoutput", str(folder_of[u])]
+        return [*cmd, u, "--json", "simple", "--top-sites", str(TOP_SITES), "--timeout", "10",
+                "--no-progressbar", "--no-color", *ENRICH_ARGS, "--folderoutput", str(folder_of[u])]
 
     for d in folder_of.values():
         d.mkdir(parents=True, exist_ok=True)

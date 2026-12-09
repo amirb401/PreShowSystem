@@ -723,3 +723,132 @@ async def test_no_wayback_without_candidates(settings):
     srcs, calls = make_sources()
     await collect(pipeline.run_scan(ScanInput(name="Dana Levi"), [], settings, sources=srcs, analyzer=fake_analyzer))
     assert "wayback" not in calls
+
+
+# ---- Task 14: 210 s budget and early follow-ups (D2)
+
+def test_budget_values():
+    from app.sources import maigret_src
+    assert pipeline.DEADLINE_S == 210 and pipeline.TOTAL_DEADLINE_S == 300 and pipeline.TIMEOUTS["accounts"] == 125
+    assert maigret_src.TOP_SITES == 500 and maigret_src.ENRICH_ARGS == ["--enrich"]
+    assert pipeline.FOLLOWUP_CAPS == {"instagram": 2, "facebook": 1, "photos": 2, "wayback": 5}
+    assert pipeline.TIMEOUTS == {"google": 15, "email": 60, "accounts": 125, "breaches": 15, "phone": 45, "gravatar": 10,
+                                 "instagram": 120, "facebook": 120, "photos": 50, "linkedin": 30, "wayback": 20,
+                                 "google_account": 60}
+
+
+def _ig_done(count=0):
+    return SourceResult("instagram", "done", [], count, extra={"places": [], "private": []})
+
+
+def _no_accounts(evidence=()):
+    return SourceResult("accounts", "done", list(evidence), len(evidence), extra={"accounts": [], "sensitive_count": 0})
+
+
+async def test_followup_starts_before_slow_source_ends(settings):
+    loop = asyncio.get_running_loop()
+    t_called, t_finished, ig_urls = {}, {}, []
+
+    async def accounts(ctx):
+        await asyncio.sleep(0.5)
+        t_finished["accounts"] = loop.time()
+        return _no_accounts()
+
+    async def ig(ctx):
+        ig_urls.append(ctx["urls"])
+        t_called["instagram_2nd" if "instagram_1st" in t_called else "instagram_1st"] = loop.time()
+        return _ig_done()
+    srcs, _ = make_sources(accounts=accounts, instagram=ig, google={"result": SourceResult("google", "done", [
+        ev("google", "https://www.instagram.com/dana_found/", via="phone")], 1)})
+    await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    assert ig_urls == [["https://www.instagram.com/dl/"], ["https://www.instagram.com/dana_found/"]]
+    assert t_called["instagram_2nd"] < t_finished["accounts"]
+
+
+async def test_followup_batches_aggregate_into_one_state(settings):
+    batches = []
+
+    async def ig(ctx):
+        batches.append(ctx["urls"])
+        await asyncio.sleep(0.3)
+        return _ig_done(1)
+    srcs, _ = make_sources(
+        instagram=ig,
+        google={"result": SourceResult("google", "done", [ev("google", "https://www.instagram.com/a_found/", via="phone")], 1)},
+        accounts={"result": _no_accounts([ev("accounts", "https://www.instagram.com/b_found/", via="username")]), "delay": 0.2})
+    evs = await collect(pipeline.run_scan(ScanInput(name="Dana Levi", phone="+972501234567"), [], settings,
+                                          sources=srcs, analyzer=fake_analyzer))
+    assert batches == [["https://www.instagram.com/a_found/"], ["https://www.instagram.com/b_found/"]]
+    ig = [e for e in evs if e["type"] == "source" and e["key"] == "instagram"]
+    ig_final = [e for e in ig if e["state"] != "running"]
+    assert [e["state"] for e in ig] == ["running", "done"]  # the 2nd batch started while the 1st was running
+    assert ig_final[-1]["state"] == "done" and ig_final[-1]["count"] == 2
+
+
+async def test_followup_sequential_batches_report_cumulative_state(settings):
+    srcs, _ = make_sources(
+        instagram={"result": _ig_done(1)},
+        google={"result": SourceResult("google", "done", [ev("google", "https://www.instagram.com/a_found/", via="phone")], 1)},
+        accounts={"result": _no_accounts([ev("accounts", "https://www.instagram.com/b_found/", via="username")]), "delay": 0.2})
+    evs = await collect(pipeline.run_scan(ScanInput(name="Dana Levi", phone="+972501234567"), [], settings,
+                                          sources=srcs, analyzer=fake_analyzer))
+    ig = [(e["state"], e.get("count")) for e in evs if e["type"] == "source" and e["key"] == "instagram"]
+    assert ig == [("running", None), ("done", 1), ("running", None), ("done", 2)]
+
+
+async def test_followup_failed_and_skipped_aggregate(settings):
+    runs = iter([SourceResult("instagram", "skipped", note="no key"), RuntimeError("x")])
+
+    async def ig(ctx):
+        await asyncio.sleep(0.3)
+        r = next(runs)
+        if isinstance(r, Exception):
+            raise r
+        return r
+    srcs, _ = make_sources(
+        instagram=ig,
+        google={"result": SourceResult("google", "done", [ev("google", "https://www.instagram.com/a_found/", via="phone")], 1)},
+        accounts={"result": _no_accounts([ev("accounts", "https://www.instagram.com/b_found/", via="username")]), "delay": 0.2})
+    evs = await collect(pipeline.run_scan(ScanInput(name="Dana Levi", phone="+972501234567"), [], settings,
+                                          sources=srcs, analyzer=fake_analyzer))
+    assert _final(evs, "instagram") == {"type": "source", "key": "instagram", "state": "failed", "count": 0, "note": "error"}
+
+
+async def test_caps_and_each_url_once(settings):
+    srcs, calls = make_sources(
+        instagram={"result": _ig_done()},
+        google={"result": SourceResult("google", "done", [ev("google", "https://www.instagram.com/one/", via="phone")], 1)},
+        gravatar={"result": SourceResult("gravatar", "done", [ev("gravatar", "https://www.instagram.com/two/", via="email"),
+                                                              ev("gravatar", "https://instagram.com/ONE/reels", via="email")], 2),
+                  "delay": 0.05},
+        accounts={"result": _no_accounts([ev("accounts", "https://www.instagram.com/three/", via="username")]), "delay": 0.1})
+    await collect(pipeline.run_scan(ScanInput(name="Dana Levi", phone="+972501234567", email="d@x.co"), [], settings,
+                                    sources=srcs, analyzer=fake_analyzer))
+    urls = [u for c in calls["instagram"] for u in c["urls"]]
+    assert urls == ["https://www.instagram.com/one/", "https://www.instagram.com/two/"]
+    assert len(urls) == pipeline.IG_CAP
+
+
+async def test_wayback_relaunch_adds_only_new_urls(settings):
+    acc = _no_accounts([ev("accounts", "https://github.com/dl", via="username", meta={"likely_you": True})])
+    srcs, calls = make_sources(accounts={"result": acc, "delay": 0.1})
+    await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    assert [c["urls"] for c in calls["wayback"]] == [["https://www.instagram.com/dl/"], ["https://github.com/dl"]]
+
+
+async def test_photo_match_urls_never_launched_while_followups_live(settings):
+    """A Lens match on someone else's Facebook/Instagram page arrives while follow-ups can still start:
+    it is never launched, while a strong URL arriving later still is."""
+    own = SourceResult("instagram", "done", [ev("instagram", "https://www.instagram.com/dl/", via="provided",
+                                                meta={"kind": "profile", "pic": "https://a.cdninstagram.com/dl.jpg"})], 1,
+                       extra={"places": [], "private": []})
+    photos = SourceResult("photos", "done", [ev("photos", "https://www.facebook.com/someone.else", via="photo_match"),
+                                             ev("photos", "https://www.instagram.com/other_person/", via="photo_match")],
+                          2, extra={"matches": []})
+    later = _no_accounts([ev("accounts", "https://www.facebook.com/dana.levi", via="username")])
+    srcs, calls = make_sources(instagram={"result": own}, photos={"result": photos}, accounts={"result": later, "delay": 0.3})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    order = [(e["key"], e["state"]) for e in evs if e["type"] == "source"]
+    assert order.index(("photos", "done")) < order.index(("accounts", "done"))  # photos returned while follow-ups were live
+    assert [c["urls"] for c in calls["facebook"]] == [["https://www.facebook.com/dana.levi"]]
+    assert [c["urls"] for c in calls["instagram"]] == [["https://www.instagram.com/dl/"]]

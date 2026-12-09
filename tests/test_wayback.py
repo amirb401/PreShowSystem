@@ -99,3 +99,24 @@ async def test_wayback_dedupes_urls(respx_mock):
     async with httpx.AsyncClient() as client:
         await wayback.run([U1, U1], Settings(), client)
     assert route.call_count == 1
+
+
+async def test_wayback_cancel_cancels_child_fetches(monkeypatch):
+    started, cancelled = [], []
+
+    async def hang(client, url):
+        started.append(url)
+        try:
+            await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            cancelled.append(url)
+            raise
+
+    monkeypatch.setattr(wayback, "_fetch", hang)
+    t = asyncio.create_task(wayback.run([U1, U2], Settings(), None))
+    while len(started) < 2:
+        await asyncio.sleep(0.01)
+    t.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await t
+    assert sorted(cancelled) == sorted([U1, U2])

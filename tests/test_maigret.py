@@ -83,8 +83,8 @@ async def test_maigret_likely_you_and_derived(fake_tool, tmp_path, settings):
     ev_gh = next(e for e in r.evidence if e.url == "https://github.com/dana_levi")
     assert ev_gh.meta["tags"] == ["coding"] and ev_gh.meta["fields"]["bio"] == "Developer"
     argv = fake_tool[0]["argv"]
-    assert argv[:2] == ["fake-maigret", "dlevi88"] and "--top-sites" in argv and "300" in argv
-    assert argv[argv.index("--timeout") + 1] == "7"
+    assert argv[:2] == ["fake-maigret", "dlevi88"] and "--top-sites" in argv and "500" in argv
+    assert argv[argv.index("--timeout") + 1] == "10"
 
 
 async def test_maigret_strict_likely_you_fuzzy_badge(monkeypatch, tmp_path, settings):
@@ -239,3 +239,12 @@ async def test_maigret_derived_never_likely_you(fake_tool, tmp_path, settings):
     gh = next(a for a in r.extra["accounts"] if a["site"] == "GitHub")
     assert gh["via_username"] == "dana_levi" and gh["likely_you"] is False and gh["badge"] is True
     assert all(e.meta["likely_you"] is False for e in r.evidence if e.via == "derived")
+
+
+async def test_maigret_argv_depth(fake_tool, tmp_path, settings):
+    await maigret_src.run(inp(usernames=["dl"]), settings, tmp_path, timeout=5)
+    seen = fake_tool[0]
+    assert {"--enrich", "500", "10"} <= set(seen["argv"]) and "--no-recursion" not in seen["argv"]
+    assert seen["argv"][seen["argv"].index("--top-sites") + 1] == "500"
+    assert seen["argv"][seen["argv"].index("--timeout") + 1] == "10"
+    assert maigret_src.TOP_SITES == 500 and maigret_src.ENRICH_ARGS == ["--enrich"]
