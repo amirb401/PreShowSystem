@@ -53,7 +53,7 @@ copy .env.example .env
 | `GEMINI_API_KEY` | אם `AI_PROVIDER=gemini` | aistudio.google.com. במסלול החינמי גוגל רשאית להשתמש בתוכן לשיפור המוצרים שלה |
 | `GEMINI_MODEL` | לא | ברירת מחדל `gemini-3.5-flash` |
 | `ANTHROPIC_BASE_URL`, `GEMINI_BASE_URL` | לא | להשאיר ריקים (ה-API הרשמיים). רק לשימוש מכוון בפרוקסי |
-| `SERPAPI_API_KEY` | מומלץ | serpapi.com (250 חיפושים בחודש בחינם, עד 6 לסריקה) |
+| `SERPAPI_API_KEY` | מומלץ | serpapi.com (250 חיפושים בחודש בחינם; סריקה מלאה משתמשת בכ-20, כך שזה מספיק לכ-12 סריקות) |
 | `APIFY_TOKEN` | מומלץ | apify.com ($5 קרדיט חודשי בחינם) |
 | `HIBP_API_KEY` | לא | haveibeenpwned.com/API/Key |
 | `MAIGRET_CMD`, `NUMINT_CMD`, `GHUNT_CMD` | לא | ריק = הכלי מ-`tools/`, ואם אין אז מה-PATH. אפשר לדרוס בנתיב מלא |
@@ -103,7 +103,7 @@ GHunt דורש כניסה לחשבון Google. משתמשים **רק בחשבו�
 
 ## עלות משוערת לבדיקה
 - Claude: בערך 5–10 סנט
-- SerpAPI: עד 6 חיפושים (חינם עד 250 בחודש)
+- SerpAPI: עד 7 חיפושים במקור הגוגל הראשי, וכ-20 בסריקה מלאה (כולל איתור פרופילים, LinkedIn ו-Lens). המכסה החינמית של 250 בחודש מספיקה לכ-12 סריקות
 - Apify: כמה סנטים מתוך הקרדיט החינמי
 - Maigret, holehe, numint, Gravatar, Wayback: חינם
 
