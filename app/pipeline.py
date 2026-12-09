@@ -278,6 +278,10 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
 
     launched: dict[str, set[str]] = {k: set() for k in FOLLOWUP_CAPS}  # every URL started, per key
     inflight = {k: 0 for k in FOLLOWUP_CAPS}
+    ig_handles: list[str] = []  # Instagram handles actually launched, in launch order
+
+    def with_handles(key: str, e: dict) -> dict:
+        return {**e, "handles": list(ig_handles)} if key == "instagram" else e
     fu_results: dict[str, list[SourceResult]] = {k: [] for k in FOLLOWUP_CAPS}
 
     def source_event(key: str, r: SourceResult) -> dict | None:
@@ -290,10 +294,10 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             return None
         rs = fu_results[key]
         if ok := [x for x in rs if x.state == "done"]:
-            return {"type": "source", "key": key, "state": "done", "count": sum(x.count for x in ok),
-                    "note": next((x.note for x in ok if x.note), "")}
+            return with_handles(key, {"type": "source", "key": key, "state": "done", "count": sum(x.count for x in ok),
+                                      "note": next((x.note for x in ok if x.note), "")})
         pick = next((x for x in rs if x.state == "failed"), rs[0])
-        return {"type": "source", "key": key, "state": pick.state, "count": 0, "note": pick.note}
+        return with_handles(key, {"type": "source", "key": key, "state": pick.state, "count": 0, "note": pick.note})
 
     def result_events(key: str, r: SourceResult) -> list[dict]:
         store.add(r.evidence)
@@ -338,10 +342,14 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
         spawned.append(t)
         if key in FOLLOWUP_CAPS:
             launched[key].update(k for u in extra["urls"] if (k := _launch_key(key, u)))
+            if key == "instagram":
+                for u in extra["urls"]:
+                    if (h := profile_handle(u, "instagram")) and h not in ig_handles:
+                        ig_handles.append(h)
             inflight[key] += 1
             if inflight[key] > 1:
                 return None
-        return {"type": "source", "key": key, "state": "running"}
+        return with_handles(key, {"type": "source", "key": key, "state": "running"})
 
     def followup_candidates(key: str) -> list[str]:
         """Only strong, own pages: never Lens matches, LinkedIn mentions or Maigret recursive hits."""

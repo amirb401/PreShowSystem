@@ -175,7 +175,6 @@ def test_relations_h_evidence_allowed():
 def test_prompt_relations_rules():
     assert "relations" in SYSTEM_PROMPT and "בן/בת זוג" in SYSTEM_PROMPT and "I, F, V או H" in SYSTEM_PROMPT
     assert "G, A, E, B, L, R, N או W" in SYSTEM_PROMPT
-    assert "ב-life אל תחזור על שמות שכבר הופיעו בממצאי relations" in SYSTEM_PROMPT
     assert "|breaches|relations|sensitive|" in SYSTEM_PROMPT
 
 
@@ -228,3 +227,9 @@ def test_header_has_exact_instagram_handle():
     assert "| אינסטגרם: @dana.real" in allt
     allt = " ".join(b.get("text", "") for b in build_user_content(EvidenceStore(), [], ScanInput(name="Dana")))
     assert "אינסטגרם: @" not in allt
+
+
+def test_life_names_people_around_and_pets():
+    assert "ב-life אל תחזור על שמות שכבר הופיעו בממצאי relations" not in SYSTEM_PROMPT
+    assert "ב-life כן הזכר בשמם" in SYSTEM_PROMPT and "ההורים שלך X ו-Y, בן/בת הזוג לשעבר Z, והכלב W" in SYSTEM_PROMPT
+    assert "בן/בת זוג לשעבר" in SYSTEM_PROMPT and "הכלב שלך" in SYSTEM_PROMPT and "חיות מחמד נחשבות" in SYSTEM_PROMPT

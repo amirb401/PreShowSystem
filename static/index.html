@@ -137,6 +137,8 @@
 
   @media print {
     #sensWrap { display: none !important; }
+    #fixWrap > * { display: block !important; }
+    #fixWrap.hidden { display: none !important; }
     body { background: #fff; color: #111; }
     .wrap { padding: 0; max-width: none; }
     header .lead, .steps, .note, .noprint, #step1, #stepC, .checklist, .prog { display: none !important; }
@@ -308,6 +310,11 @@
       <div class="section-title">מאיפה השגנו את המידע</div>
       <ul class="sources" id="sources"></ul>
     </div>
+
+    <details id="fixWrap" class="card hidden">
+      <summary>🧹 איך מעלימים את זה</summary>
+      <ul class="list" id="fixList"></ul>
+    </details>
 
     <div class="extra hidden" id="extra">
       <div class="section-title">עוד דברים שכדאי לבדוק</div>
@@ -554,9 +561,9 @@
     return setInterval(tick, 1000);
   }
   function resetReport() {
-    ["facts", "tips", "sources", "checklist", "accList", "brList", "plList", "detList", "phList", "bdLinks", "sensList", "habitsList", "archiveList", "phLine"].forEach((id) => $(id).replaceChildren());
-    ["tipsWrap", "srcWrap", "extra", "accWrap", "brWrap", "plWrap", "accSensitive", "brNone", "detWrap", "portrait", "phWrap", "phNone", "phLine", "bdWrap", "sensWrap", "habitsWrap", "archiveWrap"].forEach((id) => $(id).classList.add("hidden"));
-    $("sensWrap").open = false;
+    ["facts", "tips", "sources", "checklist", "accList", "brList", "plList", "detList", "phList", "bdLinks", "sensList", "habitsList", "archiveList", "phLine", "fixList"].forEach((id) => $(id).replaceChildren());
+    ["tipsWrap", "srcWrap", "extra", "accWrap", "brWrap", "plWrap", "accSensitive", "brNone", "detWrap", "portrait", "phWrap", "phNone", "phLine", "bdWrap", "sensWrap", "habitsWrap", "archiveWrap", "fixWrap"].forEach((id) => $(id).classList.add("hidden"));
+    $("sensWrap").open = false; $("fixWrap").open = false;
     state.sens = { accounts: [], breaches: [] };
     sources = new Map(); checkRows = {};
     if (prog) clearInterval(prog.timer);
@@ -575,6 +582,9 @@
     if (!row) {
       row = el("li"); row.append(el("span", null, SOURCES[o.key] || o.key), el("span", "st"));
       checkRows[o.key] = row; $("checklist").appendChild(row);
+    }
+    if (o.key === "instagram" && Array.isArray(o.handles) && o.handles.length) {
+      row.firstChild.textContent = "אינסטגרם · " + o.handles.map((h) => "@" + h).join(", ");
     }
     const st = row.lastChild;
     st.className = "st " + (o.state || "");
@@ -810,7 +820,11 @@
     if (safeUrl(f.url)) src.append(link(f.url, f.source || f.url)); else src.append(f.source || "צילומי המסך שהעלית");
     card.append(top, el("div", "say", f.text), src);
     if (f.confidence === "low" && f.category !== "relations") card.append(el("div", "src", "⚠️ לא בטוח שזה עליך. ייתכן שזה מישהו אחר עם אותו שם."));
-    if (f.fix) { const d = el("details"); d.append(el("summary", null, "איך מעלימים את זה?"), el("p", null, f.fix)); card.append(d); }
+    if (f.fix) {
+      const li = el("li"), t = String(f.text || "").trim();
+      li.append(el("b", null, t.length > 80 ? t.slice(0, 80).trimEnd() + "…" : t), " — " + f.fix);
+      $("fixList").appendChild(li); $("fixWrap").classList.remove("hidden");
+    }
     $("facts").appendChild(card);
     const key = f.url || f.source || "צילומי המסך שהעלית";
     const s = sources.get(key) || { url: f.url, label: f.source || f.url || "צילומי המסך שהעלית", count: 0 };
@@ -891,6 +905,10 @@
   }
 
   $("pdfBtn").addEventListener("click", () => window.print());
+  // closed <details> content may not print: open the fixes section for printing, then restore it
+  let fixWasOpen = false;
+  window.addEventListener("beforeprint", () => { fixWasOpen = $("fixWrap").open; $("fixWrap").open = true; });
+  window.addEventListener("afterprint", () => { $("fixWrap").open = fixWasOpen; });
   $("againBtn").addEventListener("click", () => { state.confirmed = new Set(); show("step1"); });
 })();
 </script>

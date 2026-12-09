@@ -85,3 +85,22 @@ def test_archive_count_has_unit():
 def test_relations_card_has_no_namesake_disclaimer():
     add = _html().split("function addFact")[1].split("\n  }")[0]
     assert 'f.confidence === "low" && f.category !== "relations"' in add
+
+
+def test_instagram_row_label_shows_handles():
+    html = _html()
+    fn = html.split("function setSource")[1].split("\n  }\n")[0]
+    assert "o.handles" in fn and '"אינסטגרם · "' in fn and "textContent" in fn and 'map((h) => "@" + h)' in fn
+    assert html.count("innerHTML") == 0
+
+
+def test_fixes_live_in_one_collapsible_section():
+    html = _html()
+    card = html.split("function addFact")[1].split("\n  }\n")[0] if "function addFact" in html else html
+    assert "איך מעלימים את זה?" not in html
+    assert '<details id="fixWrap" class="card hidden">' in html and "<summary>🧹 איך מעלימים את זה</summary>" in html
+    assert 'id="fixList"' in html and 'id="fixWrap" class="card hidden" open' not in html
+    reset = html.split("function resetReport")[1].split("\n  }")[0]
+    assert '"fixList"' in reset and '"fixWrap"' in reset and '$("fixWrap").open = false' in reset
+    assert "#fixWrap > * { display: block !important; }" in html and "beforeprint" in html and "afterprint" in html
+    assert html.index('id="fixWrap"') < html.index('id="pdfBtn"') and html.count("innerHTML") == 0

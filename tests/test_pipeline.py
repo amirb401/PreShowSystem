@@ -811,7 +811,7 @@ async def test_followup_failed_and_skipped_aggregate(settings):
         accounts={"result": _no_accounts([ev("accounts", "https://www.instagram.com/b_found/", via="username")]), "delay": 0.2})
     evs = await collect(pipeline.run_scan(ScanInput(name="Dana Levi", phone="+972501234567"), [], settings,
                                           sources=srcs, analyzer=fake_analyzer))
-    assert _final(evs, "instagram") == {"type": "source", "key": "instagram", "state": "failed", "count": 0, "note": "error"}
+    assert _final(evs, "instagram") == {"type": "source", "key": "instagram", "state": "failed", "count": 0, "note": "error", "handles": ["a_found", "b_found"]}
 
 
 async def test_caps_and_each_url_once(settings):
@@ -937,3 +937,15 @@ async def test_analyzer_aclose_is_shielded_and_bounded(settings, monkeypatch):
         cs.cancel()
         await gen.aclose()
     assert closed.get("finished") and time.monotonic() - t0 < 5
+
+
+async def test_instagram_source_events_carry_handles(settings):
+    srcs, _ = make_sources(
+        instagram={"result": _ig_done(1)},
+        google={"result": SourceResult("google", "done", [ev("google", "https://www.instagram.com/a_found/", via="phone")], 1)},
+        accounts={"result": _no_accounts([ev("accounts", "https://www.instagram.com/b_found/", via="username")]), "delay": 0.2})
+    evs = await collect(pipeline.run_scan(ScanInput(name="Dana Levi", phone="+972501234567"), [], settings,
+                                          sources=srcs, analyzer=fake_analyzer))
+    ig = [e for e in evs if e["type"] == "source" and e["key"] == "instagram"]
+    assert [e["handles"] for e in ig] == [["a_found"], ["a_found"], ["a_found", "b_found"], ["a_found", "b_found"]]
+    assert all("handles" not in e for e in evs if e["type"] == "source" and e["key"] != "instagram")
