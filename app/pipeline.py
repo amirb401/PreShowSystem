@@ -39,6 +39,7 @@ FB_CAP = 1
 # runs once. Event contract: a follow-up key may go running -> final more than once (a later batch can
 # start after an earlier one ended); its last source event is its state, counts summed over batches.
 FOLLOWUP_CAPS = {"instagram": IG_CAP, "facebook": FB_CAP, "photos": lens.MAX_PHOTOS, "wayback": ARCHIVE_CAP}
+FOLLOWUP_MIN_LEFT_S = 15  # no follow-up starts this close to the deadline: it would only be cut off
 CANCEL_WAIT_S = 5  # cancelled tasks get this long to finish before we stop waiting
 
 
@@ -251,6 +252,8 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
     places: list[dict] = []
     timestamps: list[str] = []
     private: list[str] = []
+    archive: list[dict] = []
+    details_acc: dict[str, list[dict]] = {k: [] for k in FOLLOWUP_CAPS}  # follow-up details, all batches
     phone_extra = {"partial": [], "breach": [], "numint": None}
     tasks: dict[asyncio.Task, str] = {}  # running tasks drain() still reports on
     spawned: list[asyncio.Task] = []      # every task, so cleanup also waits for deadline-cancelled ones
@@ -316,7 +319,8 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
         if r.key in ("instagram", "facebook") and r.state == "done":
             timestamps.extend(t for t in r.extra.get("timestamps", []) if isinstance(t, str))
         if r.key == "wayback" and r.state == "done":
-            out.append({"type": "archive", "items": list(r.extra.get("archive", []))})
+            archive.extend(r.extra.get("archive", []))
+            out.append({"type": "archive", "items": list(archive)})
         if r.key == "instagram" and r.state == "done":
             places.extend(r.extra.get("places", []))
             private.extend(u for u in r.extra.get("private", []) if u not in private)
@@ -332,7 +336,7 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
         tasks[t] = key
         spawned.append(t)
         if key in FOLLOWUP_CAPS:
-            launched[key].update(_launch_key(key, u) for u in extra["urls"])
+            launched[key].update(k for u in extra["urls"] if (k := _launch_key(key, u)))
             inflight[key] += 1
             if inflight[key] > 1:
                 return None
@@ -350,8 +354,8 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
         return archive_candidates(store, inp, conf_ig + conf_fb + conf_li)  # the user's own pages in the Archive
 
     def launch_followups() -> list[dict]:
-        """Starts every new qualifying URL, per key, within the caps, while collection time is left."""
-        if loop.time() >= deadline:
+        """Starts every new qualifying URL, per key, within the caps, unless the deadline is too near."""
+        if deadline - loop.time() < FOLLOWUP_MIN_LEFT_S:
             return []
         via_of = {e.url: e.via for e in store.all()}
         out = []
@@ -380,6 +384,9 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
                 for e in result_events(key, r) + launch_followups():  # follow-ups start before details load
                     yield e
                 if (d := await details_event(r, client)) is not None:
+                    if d["source"] in details_acc:  # each batch adds to what earlier batches showed
+                        details_acc[d["source"]].extend(d["items"])
+                        d = {**d, "items": list(details_acc[d["source"]])}
                     yield d
             if not done:
                 for t in list(tasks):  # cancelled, not awaited here: cleanup waits for them, bounded

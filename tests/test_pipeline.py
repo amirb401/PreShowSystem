@@ -852,3 +852,40 @@ async def test_photo_match_urls_never_launched_while_followups_live(settings):
     assert order.index(("photos", "done")) < order.index(("accounts", "done"))  # photos returned while follow-ups were live
     assert [c["urls"] for c in calls["facebook"]] == [["https://www.facebook.com/dana.levi"]]
     assert [c["urls"] for c in calls["instagram"]] == [["https://www.instagram.com/dl/"]]
+
+
+async def test_archive_event_accumulates_across_wayback_batches(settings):
+    def arch(u):
+        return {"url": u, "count": 1, "oldest": "2020-01-01", "newest": "2020-01-01", "oldest_url": f"https://web.archive.org/web/2020/{u}"}
+
+    async def wb(ctx):
+        return SourceResult("wayback", "done", [], 1, extra={"archive": [arch(u) for u in ctx["urls"]]})
+    acc = _no_accounts([ev("accounts", "https://github.com/dl", via="username", meta={"likely_you": True})])
+    srcs, _ = make_sources(accounts={"result": acc, "delay": 0.1}, wayback=wb)
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    archives = [e for e in evs if e["type"] == "archive"]
+    assert len(archives) == 2
+    assert [a["url"] for a in archives[-1]["items"]] == ["https://www.instagram.com/dl/", "https://github.com/dl"]
+
+
+async def test_details_accumulate_across_instagram_batches(settings):
+    async def ig(ctx):
+        u = ctx["urls"][0]
+        return SourceResult("instagram", "done", [ev("instagram", u, via="provided", meta={"kind": "profile", "name": u})], 1,
+                            extra={"places": [], "private": []})
+    srcs, _ = make_sources(instagram=ig, accounts={"result": _no_accounts(
+        [ev("accounts", "https://www.instagram.com/second/", via="username")]), "delay": 0.1})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    det = [e for e in evs if e["type"] == "details" and e["source"] == "instagram"]
+    assert len(det) == 2
+    assert [i["url"] for i in det[-1]["items"]] == ["https://www.instagram.com/dl/", "https://www.instagram.com/second/"]
+
+
+async def test_no_followup_launch_close_to_deadline(settings, monkeypatch):
+    monkeypatch.setattr(pipeline.httpx, "AsyncClient", FakeClient)  # a real client takes a while to build
+    monkeypatch.setattr(pipeline, "DEADLINE_S", pipeline.FOLLOWUP_MIN_LEFT_S + 0.2)
+    srcs, calls = make_sources(google={"result": SourceResult("google", "done", [
+        ev("google", "https://www.instagram.com/late_found/", via="phone")], 1), "delay": 0.4})
+    await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    assert "wayback" in calls  # launched at the start, with enough time left
+    assert [c["urls"] for c in calls["instagram"]] == [["https://www.instagram.com/dl/"]]  # the late URL is not started
