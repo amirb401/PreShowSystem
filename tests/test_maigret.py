@@ -125,8 +125,9 @@ async def test_maigret_derived_sensitive_never_in_evidence(fake_tool, monkeypatc
     monkeypatch.setattr(tools, "run_tool", fake_run)
     r = await maigret_src.run(inp(), settings, tmp_path)
     blob = json.dumps([e.__dict__ for e in r.evidence], ensure_ascii=False) + json.dumps(r.extra["accounts"])
-    assert "badoo" not in blob.lower() and r.extra["sensitive_count"] == 2
-    assert {i["site"] for i in r.extra["sensitive_items"]} == {"Tinder", "Badoo"}
+    # A derived (recursive) hit is someone else's username: dropped, neither shown by name nor counted.
+    assert "badoo" not in blob.lower() and r.extra["sensitive_count"] == 1
+    assert {i["site"] for i in r.extra["sensitive_items"]} == {"Tinder"}
 
 
 async def test_maigret_dedupes_same_account(fake_tool, tmp_path, settings):
@@ -248,3 +249,42 @@ async def test_maigret_argv_depth(fake_tool, tmp_path, settings):
     assert seen["argv"][seen["argv"].index("--top-sites") + 1] == "500"
     assert seen["argv"][seen["argv"].index("--timeout") + 1] == "10"
     assert maigret_src.TOP_SITES == 500 and maigret_src.ENRICH_ARGS == ["--enrich"]
+
+
+async def test_maigret_derived_sensitive_dropped_from_dlevi88_recursion(monkeypatch, tmp_path, settings):
+    """dlevi88 recursion leads to dana_levi, whose report has a sensitive (Tinder) hit: it is derived, so dropped."""
+    async def fake_run(argv, timeout_s, cwd=None):
+        folder = out_dir(argv)
+        for f in FIXDIR.glob("report_*_simple.json"):
+            shutil.copy(f, folder / f.name)
+        return 0, "", ""
+
+    monkeypatch.setattr(tools, "resolve_cmd", lambda *a: ["x"])
+    monkeypatch.setattr(tools, "run_tool", fake_run)
+    r = await maigret_src.run(inp(usernames=["dlevi88"]), settings, tmp_path)
+    assert r.extra["sensitive_items"] == [] and r.extra["sensitive_count"] == 0
+    blob = json.dumps([e.__dict__ for e in r.evidence], ensure_ascii=False) + json.dumps(r.extra["accounts"])
+    assert "tinder" not in blob.lower()
+
+
+async def test_maigret_searches_exact_instagram_handle(fake_tool, tmp_path, settings):
+    await maigret_src.run(ScanInput(name="Dana Levi", instagram="dana.real"), settings, tmp_path, timeout=5)
+    assert [c["argv"][1] for c in fake_tool] == ["dana.real"]
+
+
+async def test_maigret_adds_exact_handle_to_usernames(fake_tool, tmp_path, settings):
+    await maigret_src.run(ScanInput(usernames=["dl"], instagram="dana.real"), settings, tmp_path, timeout=5)
+    assert sorted(c["argv"][1] for c in fake_tool) == ["dana.real", "dl"]
+
+
+async def test_maigret_exact_handle_respects_cap_and_dupes(fake_tool, tmp_path, settings):
+    await maigret_src.run(ScanInput(usernames=["a", "b", "c"], instagram="dana.real"), settings, tmp_path, timeout=5)
+    assert sorted(c["argv"][1] for c in fake_tool) == ["a", "b", "c"]
+    fake_tool.clear()
+    await maigret_src.run(ScanInput(usernames=["Dana.Real"], instagram="dana.real"), settings, tmp_path, timeout=5)
+    assert [c["argv"][1] for c in fake_tool] == ["Dana.Real"]
+
+
+async def test_maigret_exact_handle_hits_are_not_derived(fake_tool, tmp_path, settings):
+    r = await maigret_src.run(ScanInput(name="Dana Levi", instagram="dlevi88"), settings, tmp_path, timeout=5)
+    assert {e.via for e in r.evidence if e.url == "https://gitlab.com/dlevi88"} == {"username"}

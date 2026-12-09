@@ -38,7 +38,8 @@ async def _fetch(client: httpx.AsyncClient, url: str) -> dict | None:
     return await asyncio.wait_for(_go(), timeout=URL_TIMEOUT)
 
 
-async def run(urls: list[str], settings: Settings, client: httpx.AsyncClient) -> SourceResult:
+async def run(urls: list[str], settings: Settings, client: httpx.AsyncClient, via: dict | None = None) -> SourceResult:
+    """via maps each looked-up URL to how it was found; a snapshot carries that URL's via."""
     if not settings.enable_wayback:
         raise SkipSource("Wayback כבוי")
     if not urls:
@@ -53,21 +54,22 @@ async def run(urls: list[str], settings: Settings, client: httpx.AsyncClient) ->
             t.cancel()
         if unfinished:
             await asyncio.gather(*unfinished, return_exceptions=True)
-    archive, errors = [], []
-    for t in tasks:
+    archive, vias, errors = [], [], []
+    for u, t in zip(urls, tasks):
         if t in pending:
             errors.append(TimeoutError("wayback timeout"))
         elif t.exception() is not None:
             errors.append(t.exception())
         elif t.result() is not None:
             archive.append(t.result())
+            vias.append((via or {}).get(u, "username"))
     if len(errors) == len(tasks):
         raise errors[0]
     evidence = [Evidence(
         source="wayback", title=a["url"],
         url=a["oldest_url"],
-        text=f"{a['count']} snapshots, {a['oldest']} - {a['newest']}", via="provided",
+        text=f"{a['count']} snapshots, {a['oldest']} - {a['newest']}", via=v,
         meta={"count": a["count"], "oldest": a["oldest"], "newest": a["newest"]},
-    ) for a in archive]
+    ) for a, v in zip(archive, vias)]
     return SourceResult(key="wayback", state="done", evidence=evidence, count=len(evidence),
                         extra={"archive": archive})

@@ -78,7 +78,7 @@ async def run(urls: list[str], settings: Settings, client: httpx.AsyncClient, vi
         tagged = ", ".join(str(t.get("username") or t.get("full_name") or "")
                            for t in (p.get("taggedUsers") or []) if isinstance(t, dict))
         mentions = ", ".join("@" + str(m) for m in (p.get("mentions") or []) if m)
-        comments = [f"{c.get('ownerUsername') or ''}: {str(c['text'])[:150]}"
+        comments = [(f"{c['ownerUsername']}: " if c.get("ownerUsername") else "") + str(c["text"])[:150]
                     for c in (p.get("latestComments") or []) if isinstance(c, dict) and c.get("text")][:5]
         text = (f"date: {date} | place: {loc} | tagged: {tagged} | mentions: {mentions}"
                 f" | caption: {str(p.get('caption') or '')[:300]}")

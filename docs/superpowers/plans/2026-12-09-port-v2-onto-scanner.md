@@ -577,21 +577,21 @@ def test_frontend_relations_cat(): assert 'relations: ["👨‍👩‍👧", "א
 **Interfaces:**
 - Consumes: `likely_you` / `derived` (Task 8), gravatar evidence (Task 6), `inp.instagram` (Task 5), `filter_confirmed` / `filter_linkedin`.
 - Produces:
-  - `wayback.run(urls, settings, client) -> SourceResult` key `"wayback"`, `extra={"archive": [{url, count, oldest, newest, oldest_url}]}`.
+  - `wayback.run(urls, settings, client, via=None) -> SourceResult` key `"wayback"` (each W item takes the via of the URL it was looked up for, default `"username"`), `extra={"archive": [{url, count, oldest, newest, oldest_url}]}`.
   - `evidence.ARCHIVE_CAP = 5` and `evidence.archive_candidates(store: EvidenceStore, inp: ScanInput, confirmed: list[str]) -> list[str]`, deduped by `norm_url`, capped at 5. Order:
     1. confirmed IG/FB/LinkedIn profile URLs
     2. `https://www.instagram.com/<u>/` for typed usernames
     3. `accounts` evidence with `meta.likely_you` and `via in STRONG_VIA`
     4. `gravatar` evidence URLs
-    5. other `accounts` evidence with `via == "username"`
+    5. likely_you only: an `accounts` (Maigret) hit enters only through step 3 (`meta.likely_you`, not `derived`); a plain `via == "username"` hit is never archived (D5 strict match)
 
     It never includes evidence with via `derived` / `name` / `photo_match` / `mention`, and never `photos` or LinkedIn-mention URLs. When `inp.instagram` is set, the only instagram.com URL is the exact handle's (it is placed first, and every other IG URL is dropped).
-  - `TIMEOUTS["wayback"]=20`. `DEFAULT_SOURCES["wayback"] = lambda c: wayback.run(c["urls"], c["settings"], c["client"])`. Stage 2c runs after 2b and before habits/phone. Event `{"type": "archive", "items": [...]}`. `_ORDER` gains `"wayback"`.
+  - `TIMEOUTS["wayback"]=20`. `DEFAULT_SOURCES["wayback"] = lambda c: wayback.run(c["urls"], c["settings"], c["client"], via=c["via"])`. Stage 2c runs after 2b and before habits/phone. Event `{"type": "archive", "items": [...]}`. `_ORDER` gains `"wayback"`.
 
 - [ ] **Step 1: Write failing tests**
 
 ```python
-def test_archive_order_and_cap():  # 2 confirmed + 1 typed + likely_you acct + gravatar + 2 username accts -> first 5 in documented order
+def test_archive_order_and_cap():  # 2 confirmed + 1 typed + likely_you acct + gravatar + 2 username accts (never archived: not likely_you) -> first 5 in documented order
 def test_archive_never_third_party():
     s = EvidenceStore(); s.add([ev("photos", "https://x.com/a", via="photo_match"), ev("linkedin", "https://blog.com/m", via="mention"),
                                 ev("accounts", "https://gh.com/d", via="derived", meta={"likely_you": True}),

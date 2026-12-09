@@ -889,3 +889,51 @@ async def test_no_followup_launch_close_to_deadline(settings, monkeypatch):
     await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
     assert "wayback" in calls  # launched at the start, with enough time left
     assert [c["urls"] for c in calls["instagram"]] == [["https://www.instagram.com/dl/"]]  # the late URL is not started
+
+
+async def test_wayback_gets_via_of_each_url(settings):
+    """W evidence is not blindly "provided": each URL carries the via it was found by."""
+    acc = SourceResult("accounts", "done", [ev("accounts", "https://github.com/dl", via="username", meta={"likely_you": True})], 1,
+                       extra={"accounts": [], "sensitive_count": 0})
+    srcs, calls = make_sources(accounts={"result": acc})
+    await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer,
+                                    confirmed=["https://www.facebook.com/fbme"]))
+    via = {u: v for c in calls["wayback"] for u, v in c["via"].items()}
+    assert via["https://www.facebook.com/fbme"] == "provided" and via["https://github.com/dl"] == "username"
+
+
+def test_accounts_items_numint_homepage_never_confirms():
+    """numint emits bare homepages (https://www.instagram.com/): a link to the site root proves nothing."""
+    from app.evidence import EvidenceStore
+    s = EvidenceStore()
+    s.add([ev("phone", "https://www.instagram.com/", via="phone"),
+           ev("accounts", "https://github.com/dl", via="username", meta={"likely_you": False})])
+    items = pipeline.accounts_items([{"site": "GitHub", "url": "https://github.com/dl", "likely_you": False,
+                                      "fields": {"links": ["https://instagram.com"]}}], s)
+    assert items[0]["likely_you"] is False and s.get("A1").meta["likely_you"] is False
+
+
+async def test_analyzer_aclose_is_shielded_and_bounded(settings, monkeypatch):
+    """Closing the scan inside a cancelled anyio scope (Starlette disconnect) still closes the analyzer,
+    and a stubborn analyzer close is cut off after CANCEL_WAIT_S."""
+    monkeypatch.setattr(pipeline, "CANCEL_WAIT_S", 0.2)
+    srcs, _ = make_sources()
+    closed = {}
+
+    async def stubborn(*a, **kw):
+        try:
+            yield {"type": "fact", "text": "x", "url": ""}
+            yield {"type": "summary", "score": 3, "headline": "h"}
+        finally:
+            await asyncio.sleep(0.01)
+            closed["finished"] = True
+            await asyncio.sleep(30)
+    gen = pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=stubborn)
+    async for e in gen:
+        if e["type"] == "fact":
+            break
+    t0 = time.monotonic()
+    with anyio.CancelScope() as cs:
+        cs.cancel()
+        await gen.aclose()
+    assert closed.get("finished") and time.monotonic() - t0 < 5

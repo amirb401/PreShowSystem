@@ -246,3 +246,14 @@ def test_resolve_cmd_nothing_found(tmp_path, monkeypatch):
     monkeypatch.setattr(t.shutil, "which", lambda n: None)
     assert resolve_cmd("maigret", "maigret") is None
     assert resolve_cmd("", "maigret") is None
+
+
+def test_clean_env_keeps_proxy_and_ca_settings(monkeypatch):
+    keep = ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE"]
+    for k in keep:
+        monkeypatch.setenv(k, "v-" + k)
+    monkeypatch.setenv("PROXY_TOKEN", "x")
+    env = clean_env()
+    if os.name == "nt":  # Windows env names are case-insensitive: the lowercase ones are the same variables
+        keep = [k for k in keep if k.upper() == k]
+    assert all(env.get(k) for k in keep) and "PROXY_TOKEN" not in env

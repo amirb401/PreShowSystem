@@ -57,3 +57,31 @@ def test_frontend_archive():
     assert "archiveWrap" in reset and "archiveList" in reset and 'o.type === "archive"' in html and html.count("innerHTML") == 0
     render = html.split("function renderArchive")[1].split("\n  }")[0]
     assert "oldest_url" in render and "safeUrl" in render
+
+
+def _html():
+    return Path("static/index.html").read_text(encoding="utf-8")
+
+
+def test_picked_ig_dropped_only_for_server_accepted_handle():
+    html = _html()
+    assert "state.ig = " in html.split("async function start")[1].split("\n  }")[0]
+    cfs = html.split("const confirmedForScan")[1].split("\n")[0]
+    assert "state.ig" in cfs and '$("instagram")' not in cfs
+
+
+def test_picker_hides_ig_candidates_for_exact_handle():
+    html = _html()
+    render = html.split("function renderCands")[1].split("\n  }\n")[0]
+    assert "state.ig" in render and 'c.platform !== "instagram"' in render
+    assert "ממלאת/ממלא חשבון אינסטגרם מדויק — רק הוא ייסרק" in html and html.count("innerHTML") == 0
+
+
+def test_archive_count_has_unit():
+    render = _html().split("function renderArchive")[1].split("\n  }")[0]
+    assert "נשמר ב-${Number(a.count) || 0} חודשים שונים" in render
+
+
+def test_relations_card_has_no_namesake_disclaimer():
+    add = _html().split("function addFact")[1].split("\n  }")[0]
+    assert 'f.confidence === "low" && f.category !== "relations"' in add

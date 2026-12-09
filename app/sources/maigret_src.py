@@ -13,7 +13,7 @@ from pathlib import Path
 from .. import tools
 from ..config import Settings
 from ..evidence import Evidence
-from ..inputs import ScanInput
+from ..inputs import MAX_USERNAMES, ScanInput
 from ..matching import name_matches, name_score
 from ..sensitive import is_sensitive
 from .base import SkipSource, SourceResult
@@ -70,11 +70,20 @@ def _read_reports(folder: Path) -> list[tuple[str, list[dict]]]:
     return reports
 
 
+def search_usernames(inp: ScanInput) -> list[str]:
+    """The typed usernames plus the exact Instagram handle when it isn't one of them (3 at most)."""
+    names = list(inp.usernames)
+    if inp.instagram and inp.instagram.lower() not in {u.lower() for u in names} and len(names) < MAX_USERNAMES:
+        names.append(inp.instagram)
+    return names
+
+
 async def run(inp: ScanInput, settings: Settings, tmp_dir: Path, timeout: float = 120) -> SourceResult:
-    if not inp.usernames:
+    usernames = search_usernames(inp)
+    if not usernames:
         raise SkipSource("לא הוזן שם משתמש")
     cmd = tools.resolve_cmd(settings.maigret_cmd, "maigret") or [sys.executable, "-m", "maigret"]
-    folder_of = {u: Path(tmp_dir) / "maigret" / u for u in inp.usernames}
+    folder_of = {u: Path(tmp_dir) / "maigret" / u for u in usernames}
 
     def argv_for(u: str) -> list[str]:
         return [*cmd, u, "--json", "simple", "--top-sites", str(TOP_SITES), "--timeout", "10",
@@ -82,7 +91,7 @@ async def run(inp: ScanInput, settings: Settings, tmp_dir: Path, timeout: float 
 
     for d in folder_of.values():
         d.mkdir(parents=True, exist_ok=True)
-    outcomes = await asyncio.gather(*(tools.run_tool(argv_for(u), timeout) for u in inp.usernames),
+    outcomes = await asyncio.gather(*(tools.run_tool(argv_for(u), timeout) for u in usernames),
                                     return_exceptions=True)
     for o in outcomes:
         if isinstance(o, asyncio.TimeoutError):  # TimeoutError is an OSError on 3.11+: check first
@@ -93,11 +102,11 @@ async def run(inp: ScanInput, settings: Settings, tmp_dir: Path, timeout: float 
             raise o
     timed_out = any(isinstance(o, asyncio.TimeoutError) for o in outcomes)
 
-    typed = {u.lower() for u in inp.usernames}
+    typed = {u.lower() for u in usernames}
     names = inp.names()
     evidence, accounts, sensitive_items, seen = [], [], [], set()
     crashed = []
-    for u, o in zip(inp.usernames, outcomes):
+    for u, o in zip(usernames, outcomes):
         reports = _read_reports(folder_of[u])
         crashed.append(not reports and isinstance(o, tuple) and o[0] != 0)
         for _, found in reports:
@@ -106,11 +115,12 @@ async def run(inp: ScanInput, settings: Settings, tmp_dir: Path, timeout: float 
                 if key in seen:
                     continue
                 seen.add(key)
-                if is_sensitive(a["site"], a["tags"]):  # by name to the page only, never evidence (D6)
-                    sensitive_items.append({"site": a["site"], "source": "accounts"})
-                    continue
                 owner = a["username"]
                 derived = owner.lower() not in typed
+                if is_sensitive(a["site"], a["tags"]):  # by name to the page only, never evidence (D6)
+                    if not derived:  # someone else's username: neither shown nor counted
+                        sensitive_items.append({"site": a["site"], "source": "accounts"})
+                    continue
                 fullname = a["fields"].get("fullname", "")
                 # A derived hit belongs to someone else's username: never likely_you, only the fuzzy badge.
                 likely = not derived and name_matches(fullname, names)

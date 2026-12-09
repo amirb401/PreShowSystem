@@ -44,11 +44,12 @@ def clean_line(line: str, store: EvidenceStore) -> dict | None:
         return None
     t = o.get("type")
     if t == "fact" and _s(o.get("text")):
-        e = _s(o.get("e"), 10).upper()
+        e = _s(o.get("e"), 12).strip("[] ").upper()  # "[I3]" is I3
         ev = store.get(e)
         category = o.get("category") if o.get("category") in CATEGORIES else "other"
-        # People around you: only from the user's own profiles, never someone else's post (D7).
-        if category == "relations" and not (e.startswith(RELATION_PREFIXES) and ev and ev.via != "derived"):
+        # People around you (and family, which names them too): only from the user's own profiles,
+        # never someone else's post (D7).
+        if category in ("relations", "family") and not (e.startswith(RELATION_PREFIXES) and ev and ev.via != "derived"):
             return None
         return {
             "type": "fact",

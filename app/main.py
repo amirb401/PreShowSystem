@@ -26,7 +26,6 @@ for _noisy in ("httpx", "httpcore", "anthropic", "google_genai"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 MAX_IMAGES = 8
-MAX_TOTAL_BASE64 = 9_000_000
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
@@ -132,7 +131,8 @@ async def start(request: Request):
     except ValueError as e:
         return err(str(e), 400)
     log.info("consent %s by=%s %s", datetime.now(timezone.utc).isoformat(timespec="seconds"), who, mask_phone(inp.phone))
-    return {"ok": True, "token": sign_token({"inp": asdict(inp)}, s.token_secret)}
+    # The accepted exact Instagram handle: only then does the page drop the Instagram profiles picked.
+    return {"ok": True, "token": sign_token({"inp": asdict(inp)}, s.token_secret), "instagram": inp.instagram}
 
 
 def session_input(request: Request, s) -> ScanInput | None:
@@ -164,13 +164,9 @@ async def analyze(request: Request):
     confirmed = body.get("confirmed") if isinstance(body.get("confirmed"), list) else []
     if not isinstance(images, list) or len(images) > MAX_IMAGES:
         return err(f"עד {MAX_IMAGES} צילומי מסך", 400)
-    total = 0
-    for img in images:
+    for img in images:  # total size is capped by the 2 MB body guard (MAX_BODY_BYTES)
         if not isinstance(img, dict) or img.get("media_type") not in ALLOWED_TYPES or not isinstance(img.get("data"), str):
             return err("קובץ תמונה לא נתמך", 400)
-        total += len(img["data"])
-    if total > MAX_TOTAL_BASE64:
-        return err("התמונות גדולות מדי. העלו פחות צילומים.", 413)
     clean_images = [{"media_type": i["media_type"], "data": i["data"]} for i in images]
 
     async def ndjson():

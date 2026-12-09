@@ -57,8 +57,9 @@ def accounts_items(accounts: list[dict], store: EvidenceStore) -> list[dict]:
     links to one of the user's confirmed accounts is marked likely_you. Confirmed means found by phone or
     email, or confirmed/typed as the user's own; never a Maigret hit (a namesake can cross-link his own
     profiles), and a derived hit (someone else's username) is never marked."""
+    # A bare homepage (numint's https://www.instagram.com/) is a site, not an account: never a confirmation.
     confirmed = {norm_url(e.url) for e in store.all()
-                 if e.url and e.source != "accounts" and e.via in _CONFIRMED_VIA}
+                 if e.url and e.source != "accounts" and e.via in _CONFIRMED_VIA and urlsplit(e.url).path.strip("/")}
     out: dict[str, dict] = {}
     for a in accounts:
         key = norm_url(a.get("url", "")) or "site:" + str(a.get("site", "")).lower()
@@ -114,7 +115,7 @@ DEFAULT_SOURCES: dict[str, Source] = {
     "instagram": lambda c: instagram.run(c["urls"], c["settings"], c["client"], via=c["via"]),
     "linkedin": lambda c: linkedin.run(c["urls"], c["inp"], c["settings"], c["client"]),
     "photos": lambda c: lens.run(c["urls"], c["settings"], c["client"]),
-    "wayback": lambda c: wayback_src.run(c["urls"], c["settings"], c["client"]),
+    "wayback": lambda c: wayback_src.run(c["urls"], c["settings"], c["client"], via=c["via"]),
     "facebook": lambda c: facebook.run(c["urls"], c["settings"], c["client"], via=next(iter(c["via"].values()), "username")),
 }
 
@@ -358,6 +359,10 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
         if deadline - loop.time() < FOLLOWUP_MIN_LEFT_S:
             return []
         via_of = {e.url: e.via for e in store.all()}
+        via_norm = {norm_url(e.url): e.via for e in store.all() if e.url}
+        own = {norm_url(u) for u in conf_ig + conf_fb + conf_li}
+        if inp.instagram:
+            own.add(norm_url(f"https://www.instagram.com/{inp.instagram}/"))
         out = []
         for key, cap in FOLLOWUP_CAPS.items():
             seen, fresh = set(launched[key]), []
@@ -367,7 +372,13 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
                     fresh.append(u)
             if not fresh:
                 continue
-            via = {"via": {u: via_of.get(u, "username") for u in fresh}} if key in ("instagram", "facebook") else {}
+            if key in ("instagram", "facebook"):
+                via = {"via": {u: via_of.get(u, "username") for u in fresh}}
+            elif key == "wayback":  # each snapshot keeps the via of the page it was looked up for
+                via = {"via": {u: "provided" if norm_url(u) in own else via_norm.get(norm_url(u), "username")
+                               for u in fresh}}
+            else:
+                via = {}
             if (e := start(key, urls=fresh, **via)) is not None:
                 out.append(e)
         return out
@@ -467,7 +478,12 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
                 log.warning("analysis failed: %s", type(e).__name__)
                 yield {"type": "error", "text": "הניתוח נכשל. הרשימות למטה עדיין נכונות. נסו שוב בעוד רגע."}
             finally:
-                await agen.aclose()
+                # Shielded (a Starlette disconnect re-cancels every await) and bounded (a stuck close can't hang us).
+                with anyio.CancelScope(shield=True), anyio.move_on_after(CANCEL_WAIT_S):
+                    try:
+                        await agen.aclose()
+                    except Exception as e:
+                        log.warning("analysis close failed: %s", type(e).__name__)
         yield {"type": "done"}
     finally:
         try:

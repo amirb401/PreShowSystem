@@ -20,7 +20,7 @@ async def run(inp: ScanInput, settings: Settings, client: httpx.AsyncClient) -> 
     if not settings.enable_gravatar:
         raise SkipSource("Gravatar כבוי")
     if not inp.email:
-        raise SkipSource("לא הוזן אימייל")
+        raise SkipSource("לא הוזן מייל")
     h = email_hash(inp.email)
     resp = await asyncio.wait_for(client.get(GRAVATAR_URL + h, timeout=TIMEOUT), timeout=TIMEOUT)
     if resp.status_code == 404:

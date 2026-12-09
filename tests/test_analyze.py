@@ -182,7 +182,7 @@ def test_prompt_relations_rules():
 def test_frontend_relations_cat():
     from pathlib import Path
     html = Path("static/index.html").read_text(encoding="utf-8")
-    assert 'relations: ["👨‍👩‍👧", "אנשים סביבך"]' in html
+    assert 'relations: ["🫂", "אנשים סביבך"]' in html and 'family: ["👨‍👩‍👧", "משפחה"]' in html
 
 
 async def test_refusal_gives_error(monkeypatch, settings):
@@ -200,3 +200,31 @@ async def test_refusal_gives_error(monkeypatch, settings):
 def test_prompt_has_wayback_letter_and_order():
     from app import prompt
     assert "- W = גרסאות ישנות של דפים שלו בארכיון האינטרנט" in prompt.SYSTEM_PROMPT and "wayback" in prompt._ORDER
+
+
+def test_bracketed_evidence_id_accepted():
+    store = EvidenceStore(); store.add([ev("instagram", "https://www.instagram.com/p/a/", via="provided")])
+    f = clean_line('{"type":"fact","category":"travel","text":"t","e":"[I1]"}', store)
+    assert f["url"] == "https://www.instagram.com/p/a/"
+    assert clean_line('{"type":"fact","category":"relations","text":"t","e":"[I1]"}', store)["category"] == "relations"
+
+
+def test_family_facts_follow_relations_guard():
+    store = EvidenceStore()
+    store.add([ev("instagram", "https://www.instagram.com/p/a/", via="provided"),        # I1
+               ev("google", "https://namesake.example/", via="name"),                    # G1
+               ev("instagram", "https://www.instagram.com/p/collab/", via="derived")])   # I2
+    for e in ("G1", "I2", "", "I9"):
+        assert clean_line(f'{{"type":"fact","category":"family","text":"t","e":"{e}"}}', store) is None
+    assert clean_line('{"type":"fact","category":"family","text":"t","e":"I1"}', store)["category"] == "family"
+
+
+def test_prompt_names_go_to_relations_only():
+    assert "כל ממצא שמזכיר אדם מסוים בשמו → בקטגוריה relations בלבד" in SYSTEM_PROMPT
+
+
+def test_header_has_exact_instagram_handle():
+    allt = " ".join(b.get("text", "") for b in build_user_content(EvidenceStore(), [], ScanInput(name="Dana", instagram="dana.real")))
+    assert "| אינסטגרם: @dana.real" in allt
+    allt = " ".join(b.get("text", "") for b in build_user_content(EvidenceStore(), [], ScanInput(name="Dana")))
+    assert "אינסטגרם: @" not in allt

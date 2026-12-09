@@ -127,3 +127,12 @@ async def test_owner_via_mapping(respx_mock, settings, client):
     two = await instagram.run(["https://www.instagram.com/me/", "https://www.instagram.com/ann/"], settings, client,
                               via={"https://www.instagram.com/me/": "phone", "https://www.instagram.com/ann/": "provided"})
     assert [e.via for e in two.evidence] == ["phone", "derived", "derived"]
+
+
+async def test_comment_without_owner_is_just_text(respx_mock, settings, client):
+    posts = [{"ownerUsername": "me", "url": "https://www.instagram.com/p/OWN/", "timestamp": "2026-10-01T19:00:00.000Z",
+              "latestComments": [{"text": "lovely"}, {"ownerUsername": "noa", "text": "wow"}]}]
+    mock(respx_mock, load("ig_details.json"), posts)
+    r = await instagram.run(["https://www.instagram.com/me/"], settings, client)
+    post = next(e for e in r.evidence if e.url.endswith("/OWN/"))
+    assert post.meta["comments"] == ["lovely", "noa: wow"] and "comments: lovely / noa: wow" in post.text

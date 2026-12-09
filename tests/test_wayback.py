@@ -34,7 +34,7 @@ async def test_wayback_one_url_fails_others_kept(respx_mock):
 
     route = respx_mock.get(CDX).mock(side_effect=answer)
     async with httpx.AsyncClient() as client:
-        r = await wayback.run([U1, U2], Settings(), client)
+        r = await wayback.run([U1, U2], Settings(), client, via={U1: "provided", U2: "provided"})
     assert r.key == "wayback" and r.state == "done" and len(r.extra["archive"]) == 1
     assert r.count == 1
     e = r.evidence[0]
@@ -120,3 +120,23 @@ async def test_wayback_cancel_cancels_child_fetches(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         await t
     assert sorted(cancelled) == sorted([U1, U2])
+
+
+async def test_wayback_evidence_takes_lookup_via(respx_mock):
+    def answer(request):
+        u = request.url.params["url"]
+        rows = [["timestamp", "original", "statuscode"], ["20130208105112", u, "200"]]
+        return httpx.Response(200, json=rows)
+
+    respx_mock.get(CDX).mock(side_effect=answer)
+    async with httpx.AsyncClient() as client:
+        r = await wayback.run([U1, U2], Settings(), client, via={U1: "provided", U2: "username"})
+    got = {e.title: e.via for e in r.evidence}
+    assert got == {U1: "provided", U2: "username"}
+
+
+async def test_wayback_default_via_is_not_provided(respx_mock):
+    respx_mock.get(CDX).mock(return_value=httpx.Response(200, json=ROWS))
+    async with httpx.AsyncClient() as client:
+        r = await wayback.run([U1], Settings(), client)
+    assert r.evidence[0].via == "username"

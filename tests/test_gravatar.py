@@ -76,3 +76,9 @@ def test_prompt_legend_v():
 def test_frontend_label():
     html = Path("static/index.html").read_text(encoding="utf-8")
     assert 'gravatar: "Gravatar"' in html and html.count("innerHTML") == 0
+
+
+async def test_gravatar_skip_note_says_mail():
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(SkipSource, match="^לא הוזן מייל$"):
+            await gravatar.run(inp(email=None), Settings(), client)

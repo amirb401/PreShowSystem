@@ -134,3 +134,15 @@ def test_archive_exact_handle_only():
     s.add([ev("accounts", "https://www.instagram.com/dl/", via="username", meta={"likely_you": True})])
     out = archive_candidates(s, ScanInput(usernames=["dl"], instagram="dana.real"), ["https://www.instagram.com/picked/"])
     assert [u for u in out if "instagram.com" in u] == ["https://www.instagram.com/dana.real/"] and out[0] == "https://www.instagram.com/dana.real/"
+
+
+def test_archive_maigret_hits_only_when_likely_you():
+    """D5: a Maigret hit triggers archiving only with a strict name match (likely_you), never just by username."""
+    from app.evidence import archive_candidates
+    from app.inputs import ScanInput
+    s = EvidenceStore()
+    s.add([ev("accounts", "https://a.com/u1", via="username", meta={"likely_you": False}),
+           ev("accounts", "https://b.com/u2", via="username"),
+           ev("accounts", "https://gh.com/dl", via="username", meta={"likely_you": True}),
+           ev("accounts", "https://gl.com/x", via="derived", meta={"likely_you": True})])
+    assert archive_candidates(s, ScanInput(name="Dana"), []) == ["https://gh.com/dl"]

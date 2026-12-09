@@ -15,13 +15,16 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 _ENV_KEEP = ("PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE",
-             "HOMEPATH", "APPDATA", "LOCALAPPDATA", "HOME", "LANG", "LC_ALL", "TMPDIR")
+             "HOMEPATH", "APPDATA", "LOCALAPPDATA", "HOME", "LANG", "LC_ALL", "TMPDIR",
+             # corporate proxies and CA bundles, so the tools can reach the sites at all
+             "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
+             "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE")
 _SECRET_WORDS = ("KEY", "TOKEN", "SECRET", "PASSWORD")
 _IS_NT = os.name == "nt"
 
 
 def clean_env() -> dict[str, str]:
-    env = {k: os.environ[k] for k in _ENV_KEEP
+    env = {k: os.environ[k] for k in _ENV_KEEP  # the secret-word filter stays the final guard
            if k in os.environ and not any(w in k.upper() for w in _SECRET_WORDS)}
     env["PYTHONIOENCODING"] = "utf-8"
     return env

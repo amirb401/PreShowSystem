@@ -49,3 +49,16 @@ def test_instagram_handle_parsed():
 def test_old_token_inp_loads_without_instagram():
     from app.inputs import ScanInput
     assert ScanInput(**{"name": "x", "usernames": []}).instagram == ""
+
+
+@pytest.mark.parametrize("raw", ["https://www.instagram.com/p/ABC123/", "https://www.facebook.com/dana.levi",
+                                 "https://www.instagram.com/reel/XYZ/", "dana levi", "@-bad"])
+def test_instagram_invalid_rejected(raw):
+    with pytest.raises(ValueError, match="שם המשתמש באינסטגרם לא תקין"):
+        parse_scan_input({"consent": True, "name": "Dana Levi", "instagram": raw})
+
+
+def test_instagram_profile_url_forms_accepted():
+    for raw in ("https://www.instagram.com/dana.levi/", "instagram.com/dana.levi", "https://m.instagram.com/dana.levi?hl=he"):
+        assert parse_scan_input({"consent": True, "instagram": raw}).instagram == "dana.levi"
+    assert parse_scan_input({"consent": True, "name": "Dana", "instagram": "  "}).instagram == ""

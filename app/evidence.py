@@ -127,14 +127,15 @@ def _is_ig(url: str) -> bool:
 
 def archive_candidates(store: EvidenceStore, inp, confirmed: list[str]) -> list[str]:
     """The user's own pages to look up in the Internet Archive. Never third-party pages
-    (Lens matches, LinkedIn mentions, Maigret recursive hits, name-only results)."""
+    (Lens matches, LinkedIn mentions, Maigret recursive hits, name-only results), and a Maigret
+    hit only with a strict name match (likely_you)."""
     own = [u for u in confirmed if any(profile_handle(u, p) for p in ("instagram", "facebook", "linkedin"))]
     typed = [f"https://www.instagram.com/{u}/" for u in inp.usernames]
     items = [e for e in store.all() if e.url and e.via in STRONG_VIA and e.via != "derived"]
     urls = own + typed
     urls += [e.url for e in items if e.source == "accounts" and e.meta.get("likely_you")]
     urls += [e.url for e in items if e.source == "gravatar"]
-    urls += [e.url for e in items if e.source == "accounts" and e.via == "username"]
+    # A Maigret hit without likely_you may be a namesake's page: never archived on username alone (D5).
     if inp.instagram:  # D1: the exact handle is the only Instagram page
         urls = [f"https://www.instagram.com/{inp.instagram}/"] + [u for u in urls if not _is_ig(u)]
     out, seen = [], set()

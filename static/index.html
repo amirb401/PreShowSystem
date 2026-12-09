@@ -329,7 +329,7 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { token: null, code: "", who: "", cands: [], confirmed: new Set(), sens: { accounts: [], breaches: [] } };
+  const state = { token: null, code: "", who: "", ig: "", cands: [], confirmed: new Set(), sens: { accounts: [], breaches: [] } };
   const STEPS = ["step1", "stepC", "step3"];
   const ALL = ["step0", ...STEPS];
   const CAPS = { instagram: 2, facebook: 1, linkedin: 1 };
@@ -338,7 +338,7 @@
     family: ["👨‍👩‍👧", "משפחה"], work: ["💼", "עבודה"], education: ["🎓", "לימודים וצבא"], travel: ["✈️", "טיולים"],
     home: ["🏠", "מגורים"], pets: ["🐶", "חיות מחמד"], routine: ["🕒", "שגרה"], contact: ["📞", "פרטי קשר"],
     hobbies: ["🎸", "תחביבים"], accounts: ["🧾", "חשבונות"], breaches: ["🔓", "דליפות"],
-    relations: ["👨‍👩‍👧", "אנשים סביבך"],
+    relations: ["🫂", "אנשים סביבך"],
     sensitive: ["⚠️", "מידע רגיש"], other: ["🔎", "עוד"],
   };
   const RISK = { high: "סיכון גבוה", medium: "סיכון בינוני", low: "סיכון נמוך" };
@@ -451,7 +451,9 @@
         if (res.status === 401) logout();
         return;
       }
-      state.token = (await res.json()).token;
+      const data = await res.json();
+      state.token = data.token;
+      state.ig = typeof data.instagram === "string" ? data.instagram : ""; // the handle the server accepted
       state.who = [body.name, body.name_en, body.phone, body.email, body.usernames, body.instagram].filter(Boolean).join(" · ");
       show("stepC");
       loadCandidates();
@@ -479,8 +481,11 @@
   const countOn = (platform) => state.cands.filter((c) => c.platform === platform && state.confirmed.has(c.url)).length;
   function renderCands() {
     $("cands").replaceChildren();
-    $("candNone").classList.toggle("hidden", state.cands.length > 0);
-    for (const c of state.cands) {
+    // an exact Instagram handle is the only Instagram account scanned: other Instagram candidates are hidden
+    const shown = state.ig ? state.cands.filter((c) => c.platform !== "instagram") : state.cands;
+    if (state.ig) $("cands").appendChild(el("div", "meta", "ממלאת/ממלא חשבון אינסטגרם מדויק — רק הוא ייסרק"));
+    $("candNone").classList.toggle("hidden", shown.length > 0 || !!state.ig);
+    for (const c of shown) {
       const card = el("label", "cand" + (state.confirmed.has(c.url) ? " on" : ""));
       const pic = typeof c.image === "string" && c.image.startsWith("data:image/") ? el("img") : el("div", "noimg", { instagram: "📷", facebook: "👤", linkedin: "💼" }[c.platform] || "👤");
       if (pic.tagName === "IMG") { pic.src = c.image; pic.alt = c.name || c.handle; }
@@ -513,14 +518,15 @@
         $("errC").textContent = "";
         cb.checked ? state.confirmed.add(c.url) : state.confirmed.delete(c.url);
         card.classList.toggle("on", cb.checked);
-        $("candNext").textContent = state.confirmed.size ? `המשך עם ${state.confirmed.size} שסימנתי` : "אף אחד מאלה לא אני, המשך";
+        const n = confirmedForScan().length;
+        $("candNext").textContent = n ? `המשך עם ${n} שסימנתי` : "אף אחד מאלה לא אני, המשך";
       };
       right.append(pct, cb);
       card.append(pic, mid, right);
       $("cands").appendChild(card);
     }
-    const picked = [...state.confirmed].length;
-    $("candNext").textContent = !state.cands.length ? "המשך" : picked ? `המשך עם ${picked} שסימנתי` : "אף אחד מאלה לא אני, המשך";
+    const picked = confirmedForScan().length;
+    $("candNext").textContent = !shown.length ? "המשך" : picked ? `המשך עם ${picked} שסימנתי` : "אף אחד מאלה לא אני, המשך";
   }
   $("candNext").addEventListener("click", () => runScan());
   $("candBack").addEventListener("click", () => show("step1"));
@@ -767,7 +773,7 @@
     (o.items || []).forEach((a) => {
       if (!a || typeof a.url !== "string") return;
       const li = el("li");
-      li.append(`${a.url} · ${Number(a.count) || 0} · ${a.oldest || ""}–${a.newest || ""} `);
+      li.append(`${a.url} · נשמר ב-${Number(a.count) || 0} חודשים שונים · ${a.oldest || ""}–${a.newest || ""} `);
       if (safeUrl(a.oldest_url)) li.append(link(a.oldest_url, "הגרסה הראשונה"));
       list.appendChild(li);
     });
@@ -803,7 +809,7 @@
     src.append("מקור: ");
     if (safeUrl(f.url)) src.append(link(f.url, f.source || f.url)); else src.append(f.source || "צילומי המסך שהעלית");
     card.append(top, el("div", "say", f.text), src);
-    if (f.confidence === "low") card.append(el("div", "src", "⚠️ לא בטוח שזה עליך. ייתכן שזה מישהו אחר עם אותו שם."));
+    if (f.confidence === "low" && f.category !== "relations") card.append(el("div", "src", "⚠️ לא בטוח שזה עליך. ייתכן שזה מישהו אחר עם אותו שם."));
     if (f.fix) { const d = el("details"); d.append(el("summary", null, "איך מעלימים את זה?"), el("p", null, f.fix)); card.append(d); }
     $("facts").appendChild(card);
     const key = f.url || f.source || "צילומי המסך שהעלית";
@@ -850,8 +856,8 @@
     else if (o.type === "error") $("err3").textContent = o.text;
   }
 
-  // an exact Instagram handle overrides picked Instagram profiles (the server enforces it too)
-  const confirmedForScan = () => [...state.confirmed].filter((u) => !($("instagram").value.trim() && /instagram\.com/i.test(u)));
+  // an exact Instagram handle the server accepted overrides picked Instagram profiles (the server enforces it too)
+  const confirmedForScan = () => [...state.confirmed].filter((u) => !(state.ig && /instagram\.com/i.test(u)));
 
   async function runScan() {
     show("step3"); resetReport();

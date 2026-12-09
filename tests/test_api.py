@@ -136,3 +136,14 @@ def test_instagram_handle_survives_token_into_scan(client):
     tok = client.post("/api/start", json={**OK, "instagram": "@Dana.Real"}).json()["token"]
     r = client.post("/api/analyze", json={"images": []}, headers={"authorization": f"Bearer {tok}"})
     assert r.status_code == 200 and client.seen["inp"].instagram == "Dana.Real"
+
+
+def test_body_guard_is_the_only_size_limit():
+    assert not hasattr(main, "MAX_TOTAL_BASE64") and main.MAX_BODY_BYTES == 2_000_000
+
+
+def test_start_returns_accepted_instagram_handle(client):
+    assert client.post("/api/start", json={**OK, "instagram": "@Dana.Real"}).json()["instagram"] == "Dana.Real"
+    assert client.post("/api/start", json=OK).json()["instagram"] == ""
+    r = client.post("/api/start", json={**OK, "instagram": "https://www.instagram.com/p/ABC123/"})
+    assert r.status_code == 400 and r.json()["error"] == "שם המשתמש באינסטגרם לא תקין"
