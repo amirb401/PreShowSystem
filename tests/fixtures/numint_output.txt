@@ -1,0 +1,233 @@
+[17:34:50] WARNING  AI analysis failed
+{
+  "generated_at": "2026-12-08T15:34:47.767082Z",
+  "input": {
+    "raw": "+972501234567",
+    "e164": "+972501234567",
+    "national": "050-123-4567",
+    "international": "+972 50-123-4567",
+    "rfc3966": "tel:+972-50-123-4567",
+    "country_code": 972,
+    "country_iso": "IL",
+    "country_name": "Israel",
+    "region": "Israel",
+    "is_valid": true,
+    "is_possible": true,
+    "number_type": "mobile",
+    "carrier": "Cellcom",
+    "timezones": [
+      "Asia/Jerusalem"
+    ]
+  },
+  "carriers": [
+    {
+      "value": "Cellcom",
+      "source": "offline"
+    }
+  ],
+  "line_types": [
+    {
+      "value": "mobile",
+      "source": "offline"
+    }
+  ],
+  "locations": [
+    {
+      "value": "Israel",
+      "source": "offline"
+    }
+  ],
+  "countries": [
+    {
+      "value": "Israel",
+      "source": "offline"
+    }
+  ],
+  "validity": [
+    {
+      "value": true,
+      "source": "offline"
+    }
+  ],
+  "risk": {
+    "fraud_score": null,
+    "spam": null,
+    "disposable": null,
+    "voip": null,
+    "active": null,
+    "recent_abuse": null
+  },
+  "presence": [
+    {
+      "site": "amazon",
+      "registered": "no",
+      "masked_email": null,
+      "masked_phone": null,
+      "hint": null,
+      "method": "login",
+      "elapsed_ms": 686,
+      "error": null
+    },
+    {
+      "site": "instagram",
+      "registered": "yes",
+      "masked_email": "d••@gm***.com",
+      "masked_phone": null,
+      "hint": null,
+      "method": "lookup",
+      "elapsed_ms": 500,
+      "error": null
+    },
+    {
+      "site": "microsoft",
+      "registered": "unknown",
+      "masked_email": null,
+      "masked_phone": null,
+      "hint": null,
+      "method": "login",
+      "elapsed_ms": 891,
+      "error": null
+    },
+    {
+      "site": "snapchat",
+      "registered": "rate_limited",
+      "masked_email": null,
+      "masked_phone": null,
+      "hint": null,
+      "method": "signup",
+      "elapsed_ms": 593,
+      "error": null
+    },
+    {
+      "site": "twitter/x",
+      "registered": "unknown",
+      "masked_email": null,
+      "masked_phone": null,
+      "hint": null,
+      "method": "signup",
+      "elapsed_ms": 405,
+      "error": null
+    }
+  ],
+  "footprint": [],
+  "dorking": [
+    {
+      "category": "Search Engine Dorks",
+      "links": [
+        {
+          "label": "Google (exact)",
+          "url": "https://www.google.com/search?q=%22%2B972501234567%22"
+        },
+        {
+          "label": "Google (all formats)",
+          "url": "https://www.google.com/search?q=%22%2B972501234567%22+OR+%22050-123-4567%22+OR+%220501234567%22"
+        },
+        {
+          "label": "Bing (exact)",
+          "url": "https://www.bing.com/search?q=%22%2B972501234567%22"
+        },
+        {
+          "label": "DuckDuckGo (exact)",
+          "url": "https://duckduckgo.com/?q=%22%2B972501234567%22"
+        },
+        {
+          "label": "Google (pastes & docs)",
+          "url": "https://www.google.com/search?q=%22%2B972501234567%22+(site%3Apastebin.com+OR+site%3Adocs.google.com+OR+site%3Ascribd.com)"
+        },
+        {
+          "label": "Google (social)",
+          "url": "https://www.google.com/search?q=%22%2B972501234567%22+(site%3Afacebook.com+OR+site%3Alinkedin.com+OR+site%3Ainstagram.com+OR+site%3Atwitter.com)"
+        },
+        {
+          "label": "Google (spam & scam reports)",
+          "url": "https://www.google.com/search?q=%22%2B972501234567%22+(scam+OR+spam+OR+complaint+OR+fraud)"
+        },
+        {
+          "label": "Google (classifieds)",
+          "url": "https://www.google.com/search?q=site%3Acraigslist.org+%220501234567%22"
+        },
+        {
+          "label": "Yandex (exact)",
+          "url": "https://yandex.com/search/?text=%22%2B972501234567%22"
+        },
+        {
+          "label": "Brave (exact)",
+          "url": "https://search.brave.com/search?q=%22%2B972501234567%22"
+        },
+        {
+          "label": "Startpage (exact)",
+          "url": "https://www.startpage.com/sp/search?query=%22%2B972501234567%22"
+        }
+      ]
+    }
+  ],
+  "sites": [],
+  "providers": [
+    {
+      "name": "abstractapi",
+      "status": "skipped",
+      "requires_key": true,
+      "reason": "no API key configured",
+      "elapsed_ms": null
+    },
+    {
+      "name": "ipqs",
+      "status": "skipped",
+      "requires_key": true,
+      "reason": "no API key configured",
+      "elapsed_ms": null
+    },
+    {
+      "name": "numlookupapi",
+      "status": "skipped",
+      "requires_key": true,
+      "reason": "no API key configured",
+      "elapsed_ms": null
+    },
+    {
+      "name": "numverify",
+      "status": "skipped",
+      "requires_key": true,
+      "reason": "no API key configured",
+      "elapsed_ms": null
+    },
+    {
+      "name": "twilio",
+      "status": "skipped",
+      "requires_key": true,
+      "reason": "no API key configured",
+      "elapsed_ms": null
+    },
+    {
+      "name": "veriphone",
+      "status": "skipped",
+      "requires_key": true,
+      "reason": "no API key configured",
+      "elapsed_ms": null
+    },
+    {
+      "name": "offline",
+      "status": "ran",
+      "requires_key": false,
+      "reason": null,
+      "elapsed_ms": 0
+    }
+  ],
+  "confidence": {
+    "carrier": {
+      "Cellcom": 1
+    },
+    "line_type": {
+      "mobile": 1
+    },
+    "location": {
+      "Israel": 1
+    },
+    "country": {
+      "Israel": 1
+    },
+    "valid": {
+      "True": 1
+    }
+  }
+}

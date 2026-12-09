@@ -256,6 +256,7 @@
 
     <div id="phWrap" class="hidden">
       <div class="section-title">📞 איפה מספר הטלפון שלך חשוף</div>
+      <p class="muted hidden" id="phLine"></p>
       <ul class="list" id="phList"></ul>
       <p class="muted hidden" id="phNone">לא מצאנו את מספר הטלפון שלך חשוף במקורות שבדקנו. יופי!</p>
     </div>
@@ -337,7 +338,7 @@
   const RISK = { high: "סיכון גבוה", medium: "סיכון בינוני", low: "סיכון נמוך" };
   const SOURCES = {
     google: "גוגל", accounts: "חשבונות לפי שם משתמש", email: "אתרים שהמייל רשום בהם",
-    breaches: "דליפות מידע", instagram: "אינסטגרם", facebook: "פייסבוק", photos: "תמונת הפרופיל שלך ברשת", linkedin: "לינקדאין", gravatar: "Gravatar",
+    breaches: "דליפות מידע", instagram: "אינסטגרם", facebook: "פייסבוק", photos: "תמונת הפרופיל שלך ברשת", linkedin: "לינקדאין", gravatar: "Gravatar", phone: "מספר הטלפון",
   };
 
   function show(step) {
@@ -541,8 +542,8 @@
     return setInterval(tick, 1000);
   }
   function resetReport() {
-    ["facts", "tips", "sources", "checklist", "accList", "brList", "plList", "detList", "phList", "bdLinks", "sensList", "habitsList"].forEach((id) => $(id).replaceChildren());
-    ["tipsWrap", "srcWrap", "extra", "accWrap", "brWrap", "plWrap", "accSensitive", "brNone", "detWrap", "portrait", "phWrap", "phNone", "bdWrap", "sensWrap", "habitsWrap"].forEach((id) => $(id).classList.add("hidden"));
+    ["facts", "tips", "sources", "checklist", "accList", "brList", "plList", "detList", "phList", "bdLinks", "sensList", "habitsList", "phLine"].forEach((id) => $(id).replaceChildren());
+    ["tipsWrap", "srcWrap", "extra", "accWrap", "brWrap", "plWrap", "accSensitive", "brNone", "detWrap", "portrait", "phWrap", "phNone", "phLine", "bdWrap", "sensWrap", "habitsWrap"].forEach((id) => $(id).classList.add("hidden"));
     $("sensWrap").open = false;
     state.sens = { accounts: [], breaches: [] };
     sources = new Map(); checkRows = {};
@@ -757,10 +758,17 @@
   }
   function renderPhone(o) {
     $("phList").replaceChildren();
+    const line = o.line || null;
+    $("phLine").replaceChildren();
+    if (line) $("phLine").append(`ספק: ${line.carrier || "לא ידוע"} · סוג קו: ${line.line_type || "לא ידוע"} (לפי הקידומת; ייתכן שהמספר הועבר)`);
+    $("phLine").classList.toggle("hidden", !line);
     for (const i of o.items || []) {
       const li = el("li");
+      if (i.kind === "unchecked") li.className = "muted";
       li.append(el("b", null, i.detail), " ");
-      if (safeUrl(i.url)) li.append(el("small", null, "· "), link(i.url, i.where || i.url));
+      if (i.kind === "registered" && safeUrl(i.url)) li.append(el("small", null, "· "), link(i.url, i.where || i.url));
+      else if (i.kind === "unchecked") li.append(el("small", null, "· " + (i.where || "")));
+      else if (safeUrl(i.url)) li.append(el("small", null, "· "), link(i.url, i.where || i.url));
       else if (i.where) li.append(el("small", null, "· " + i.where));
       $("phList").appendChild(li);
     }

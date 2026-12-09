@@ -42,3 +42,9 @@ def test_frontend_habits():
     assert html.count("innerHTML") == 0
     render = html.split("function renderHabits")[1].split("\n  }")[0]
     assert "habitsList" in render and "habitsWrap" in render
+
+
+def test_frontend_phone_kinds():
+    html = Path("static/index.html").read_text(encoding="utf-8")
+    assert '"registered"' in html and '"unchecked"' in html and 'phone: "מספר הטלפון"' in html
+    assert "ספק: " in html and "(לפי הקידומת; ייתכן שהמספר הועבר)" in html and html.count("innerHTML") == 0

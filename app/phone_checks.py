@@ -2,6 +2,7 @@
 import re
 
 from .evidence import EvidenceStore
+from .sources.numint_src import SITE_URLS
 
 _SEP = r"[\s\-.]?"
 # Any Israeli mobile number: 05X-XXXXXXX in its common written forms.
@@ -45,3 +46,17 @@ def partial_items(phone_partial: list[dict]) -> list[dict]:
 def breach_items(phone_breaches: list[dict]) -> list[dict]:
     return [{"kind": "breach", "where": b["name"], "url": "",
              "detail": f"מספר הטלפון שלך דלף בפריצה ל-{b['name']} ({b['date'][:4]})"} for b in phone_breaches]
+
+
+def numint_items(numint: dict | None) -> list[dict]:
+    """Sites where numint found the number registered ("yes") and sites it could not check."""
+    items = []
+    for s in (numint or {}).get("sites", []):
+        site, state = s["site"], s["registered"]
+        if state == "yes":
+            items.append({"kind": "registered", "where": site, "url": SITE_URLS.get(site, ""),
+                          "detail": f"המספר שלך מקושר לחשבון ב-{site}"})
+        elif state in ("unknown", "rate_limited"):
+            items.append({"kind": "unchecked", "where": site, "url": "",
+                          "detail": f"לא הצלחנו לבדוק את {site}"})
+    return items

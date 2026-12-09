@@ -4,7 +4,7 @@ services:
     name: exposure-scanner
     runtime: python
     plan: free
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install -r requirements.txt && python -m venv tools/numint && tools/numint/bin/pip install "git+https://github.com/whoamitang/numint@9186c35ad0836e8094bfa1a0e264fe6e01a82823"
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /
     envVars:

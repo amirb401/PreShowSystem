@@ -37,6 +37,7 @@ def make_sources(**over):
         "facebook": rec("facebook"),
         "photos": rec("photos"),
         "linkedin": rec("linkedin"),
+        "phone": rec("phone"),
     }
     for k, v in over.items():
         srcs[k] = rec(k, **v) if isinstance(v, dict) else v
@@ -207,7 +208,7 @@ async def test_confirmed_ig_and_fb_scraped_in_stage1(settings, monkeypatch):
     evs = await collect(pipeline.run_scan(ScanInput(name="Dana Levi"), [], settings, sources=srcs, analyzer=fake_analyzer,
                                           confirmed=["https://www.instagram.com/dana.levi/", "https://www.facebook.com/dana.levi"]))
     running = [e["key"] for e in evs if e["type"] == "source" and e["state"] == "running"]
-    assert running[:7] == ["google", "accounts", "email", "gravatar", "breaches", "instagram", "facebook"]
+    assert running[:8] == ["google", "accounts", "email", "gravatar", "phone", "breaches", "instagram", "facebook"]
     assert calls["instagram"][0]["urls"] == ["https://www.instagram.com/dana.levi/"]
     assert calls["instagram"][0]["via"] == {"https://www.instagram.com/dana.levi/": "provided"}
     assert calls["facebook"][0]["urls"] == ["https://www.facebook.com/dana.levi"] and len(calls["facebook"]) == 1
@@ -690,3 +691,19 @@ async def test_no_habits_under_10_posts(settings):
     srcs, _ = make_sources(instagram={"result": SourceResult("instagram", "done", [], 0, extra={"places": [], "private": [], "timestamps": _thursday_evenings()[:9]})})
     evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=an))
     assert not [e for e in evs if e["type"] == "habits"] and seen["habits"] is None
+
+
+async def test_one_merged_phone_event(settings):
+    phone = SourceResult("phone", "done", [ev("phone", "", via="phone")], 1, extra={"phone": {"carrier": "Partner", "line_type": "mobile", "formats": [], "sites": [{"site": "instagram", "registered": "yes", "hint": None}]}, "accounts": [{"site": "instagram", "url": "https://www.instagram.com/", "certain": True}]})
+    srcs, _ = make_sources(phone={"result": phone})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    phs = [e for e in evs if e["type"] == "phone"]
+    assert len(phs) == 1 and phs[0]["line"] == {"carrier": "Partner", "line_type": "mobile"} and phs[0]["items"][-1]["kind"] == "registered"
+    assert any(a["site"] == "instagram" and a["certain"] for a in [e for e in evs if e["type"] == "accounts"][-1]["items"])
+
+
+async def test_phone_event_without_numint_has_no_line(settings):
+    srcs, _ = make_sources(phone={"exc": SkipSource("numint")})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    assert "line" not in next(e for e in evs if e["type"] == "phone")
+

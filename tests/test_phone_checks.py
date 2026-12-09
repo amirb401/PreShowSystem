@@ -1,6 +1,6 @@
 import pytest
 from app.evidence import EvidenceStore
-from app.phone_checks import ANY_IL_MOBILE, phone_regex, text_exposure
+from app.phone_checks import ANY_IL_MOBILE, numint_items, phone_regex, text_exposure
 from tests.helpers import ev
 
 PHONE = "+972501234567"
@@ -36,3 +36,14 @@ def test_text_exposure_without_phone_still_checks_own_profiles():
     s = EvidenceStore()
     s.add([ev("instagram", "https://www.instagram.com/me/", via="provided", text="0521234567")])
     assert [i["kind"] for i in text_exposure(s, None)] == ["own_profile"]
+
+
+def test_numint_items():
+    items = numint_items({"sites": [{"site": "instagram", "registered": "yes", "hint": None},
+                                    {"site": "amazon", "registered": "rate_limited", "hint": None},
+                                    {"site": "snapchat", "registered": "no", "hint": None}]})
+    assert [(i["kind"], i["where"]) for i in items] == [("registered", "instagram"), ("unchecked", "amazon")]
+    assert items[0]["url"] == "https://www.instagram.com/"
+    assert items[0]["detail"] == "המספר שלך מקושר לחשבון ב-instagram"
+    assert items[1]["url"] == "" and items[1]["detail"] == "לא הצלחנו לבדוק את amazon"
+    assert numint_items(None) == []

@@ -19,17 +19,17 @@ from .habits import compute_habits
 from .evidence import PREFIX, Evidence, EvidenceStore, norm_url, profile_handle, social_candidates
 from .inputs import ScanInput
 from .phone import mask_phone
-from .phone_checks import breach_items, partial_items, text_exposure
-from .sources import facebook, google, gravatar, hibp, holehe_src, instagram, lens, linkedin, maigret_src
+from .phone_checks import breach_items, numint_items, partial_items, text_exposure
+from .sources import facebook, google, gravatar, hibp, holehe_src, instagram, lens, linkedin, maigret_src, numint_src
 from .sources.base import SkipSource, SourceResult
 
 log = logging.getLogger(__name__)
 
 DEADLINE_S = 110.0        # sources (stages 1-2)
 TOTAL_DEADLINE_S = 170.0  # whole scan including the AI report
-TIMEOUTS = {"google": 15, "email": 60, "accounts": 100, "breaches": 15, "instagram": 120, "facebook": 120, "photos": 50, "linkedin": 30, "gravatar": 10}
+TIMEOUTS = {"google": 15, "email": 60, "accounts": 100, "breaches": 15, "instagram": 120, "facebook": 120, "photos": 50, "linkedin": 30, "gravatar": 10, "phone": 45}
 IG_CAP = 2
-ACCOUNT_KEYS = ("email", "accounts", "gravatar")  # email first: its sensitive entry wins a same-site duplicate
+ACCOUNT_KEYS = ("email", "accounts", "gravatar", "phone")  # email first: its sensitive entry wins a same-site duplicate
 HIBP_ENABLED = False  # Have I Been Pwned is switched off for now; flip to True to bring it back
 FB_CAP = 1
 CANCEL_WAIT_S = 5  # cancelled tasks get this long to finish before we stop waiting
@@ -101,6 +101,7 @@ DEFAULT_SOURCES: dict[str, Source] = {
     "accounts": lambda c: maigret_src.run(c["inp"], c["settings"], Path(c["tmp_dir"]), timeout=TIMEOUTS["accounts"] - 5),
     "email": lambda c: holehe_src.run(c["inp"], c["settings"]),
     "gravatar": lambda c: gravatar.run(c["inp"], c["settings"], c["client"]),
+    "phone": lambda c: numint_src.run(c["inp"], c["settings"]),
     "breaches": lambda c: hibp.run(c["inp"], c["settings"], c["client"]),
     "instagram": lambda c: instagram.run(c["urls"], c["settings"], c["client"], via=c["via"]),
     "linkedin": lambda c: linkedin.run(c["urls"], c["inp"], c["settings"], c["client"]),
@@ -236,7 +237,7 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
     places: list[dict] = []
     timestamps: list[str] = []
     private: list[str] = []
-    phone_extra = {"partial": [], "breach": []}
+    phone_extra = {"partial": [], "breach": [], "numint": None}
     tasks: dict[asyncio.Task, str] = {}  # running tasks drain() still reports on
     spawned: list[asyncio.Task] = []      # every task, so cleanup also waits for deadline-cancelled ones
     loop = asyncio.get_running_loop()
@@ -268,6 +269,8 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             last_accounts["items"] = accounts_items(accounts, store)
             out.append({"type": "accounts", "items": last_accounts["items"], "sensitive_count": count,
                         "sensitive_items": items})
+        if r.key == "phone" and r.state == "done" and isinstance(r.extra.get("phone"), dict):
+            phone_extra["numint"] = r.extra["phone"]
         if r.key == "email" and r.state == "done":
             phone_extra["partial"] = r.extra.get("phone_partial", [])
         if r.key == "breaches" and r.state == "done":
@@ -320,7 +323,7 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
         # ---- Stage 1
         conf_ig, conf_fb = filter_confirmed(confirmed)
         ig_urls = stage1_instagram(inp, conf_ig)
-        starts = [start(k) for k in ("google", "accounts", "email", "gravatar") + (("breaches",) if HIBP_ENABLED else ())]
+        starts = [start(k) for k in ("google", "accounts", "email", "gravatar", "phone") + (("breaches",) if HIBP_ENABLED else ())]
         if ig_urls:
             starts.append(start("instagram", urls=ig_urls, via={u: "provided" for u in ig_urls}))
         if conf_fb:
@@ -367,8 +370,12 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             yield {"type": "habits", **habits}
 
         # ---- Phone exposure, from everything collected so far
-        yield {"type": "phone", "items": text_exposure(store, inp.phone) + partial_items(phone_extra["partial"])
-               + breach_items(phone_extra["breach"])}
+        numint = phone_extra["numint"]
+        phone_event = {"type": "phone", "items": text_exposure(store, inp.phone) + partial_items(phone_extra["partial"])
+                       + breach_items(phone_extra["breach"]) + numint_items(numint)}
+        if numint:
+            phone_event["line"] = {"carrier": numint.get("carrier"), "line_type": numint.get("line_type")}
+        yield phone_event
 
         # ---- Birthday, only from the user's own posts about their own birthday
         if (bday := detect_birthday(store)):
