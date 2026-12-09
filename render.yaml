@@ -20,3 +20,9 @@ services:
         value: gemini
       - key: GEMINI_MODEL
         value: gemini-3.5-flash
+      - key: ENABLE_GRAVATAR
+        value: "true"
+      - key: ENABLE_WAYBACK
+        value: "true"
+      - key: HOSTED          # GHunt is laptop-only; the hosted site never runs it
+        value: "true"
