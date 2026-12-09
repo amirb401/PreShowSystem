@@ -17,6 +17,7 @@ SYSTEM_PROMPT = """אתה חוקר פרטיות שכותב כמו מנטליסט
 - N = מידע על מספר הטלפון: ספק, סוג קו ואתרים שהמספר רשום בהם
 - L = לינקדאין: מה שגוגל מציג על פרופיל הלינקדאין שהמשתמש אישר (תפקיד, עבודות קודמות, לימודים) ודפים שמזכירים אותו
 - V = פרופיל Gravatar של המייל וחשבונות שאומתו בו
+- W = גרסאות ישנות של דפים שלו בארכיון האינטרנט
 - R = אתרים שבהם מופיעה תמונת הפרופיל של המשתמש (חיפוש תמונה הפוך)
 - P = תמונות מהחשבונות שהמשתמש אישר שהם שלו (תמונת פרופיל ופוסטים)
 
@@ -70,7 +71,7 @@ _VIA_HE = {"name": "השם", "phone": "מספר הטלפון", "email": "המי�
            "provided": "חשבון שהמשתמש מסר", "screenshot": "צילום מסך",
            "derived": "שם משתמש שנמצא דרך חשבון אחר", "photo_match": "התאמת תמונה באתר אחר",
            "mention": "דף שמזכיר את המשתמש"}
-_ORDER = ["google", "linkedin", "photos", "email", "gravatar", "phone", "breaches", "accounts", "instagram", "facebook"]
+_ORDER = ["google", "linkedin", "photos", "email", "gravatar", "phone", "breaches", "accounts", "instagram", "facebook", "wayback"]
 
 
 def _habits_line(habits: dict | None) -> str:

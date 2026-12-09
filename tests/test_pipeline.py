@@ -38,6 +38,7 @@ def make_sources(**over):
         "photos": rec("photos"),
         "linkedin": rec("linkedin"),
         "phone": rec("phone"),
+        "wayback": rec("wayback"),
     }
     for k, v in over.items():
         srcs[k] = rec(k, **v) if isinstance(v, dict) else v
@@ -706,4 +707,19 @@ async def test_phone_event_without_numint_has_no_line(settings):
     srcs, _ = make_sources(phone={"exc": SkipSource("numint")})
     evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
     assert "line" not in next(e for e in evs if e["type"] == "phone")
-
+
+
+async def test_wayback_stage_and_archive_event(settings):
+    arch = {"url": "https://www.instagram.com/dl/", "count": 3, "oldest": "2013-02-08", "newest": "2024-05-05",
+            "oldest_url": "https://web.archive.org/web/20130208105112/https://www.instagram.com/dl/"}
+    srcs, calls = make_sources(wayback={"result": SourceResult("wayback", "done", [], 1, extra={"archive": [arch]})})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    assert calls["wayback"][0]["urls"][0] == "https://www.instagram.com/dl/"
+    assert next(e for e in evs if e["type"] == "archive")["items"][0]["count"] == 3
+    assert pipeline.TIMEOUTS["wayback"] == 20
+
+
+async def test_no_wayback_without_candidates(settings):
+    srcs, calls = make_sources()
+    await collect(pipeline.run_scan(ScanInput(name="Dana Levi"), [], settings, sources=srcs, analyzer=fake_analyzer))
+    assert "wayback" not in calls

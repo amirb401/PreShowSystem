@@ -16,10 +16,11 @@ from .candidates import fetch_image
 from .config import Settings
 from .birthday import detect_birthday
 from .habits import compute_habits
-from .evidence import PREFIX, Evidence, EvidenceStore, norm_url, profile_handle, social_candidates
+from .evidence import PREFIX, Evidence, EvidenceStore, archive_candidates, norm_url, profile_handle, social_candidates
 from .inputs import ScanInput
 from .phone import mask_phone
 from .phone_checks import breach_items, numint_items, partial_items, text_exposure
+from .sources import wayback as wayback_src
 from .sources import facebook, google, gravatar, hibp, holehe_src, instagram, lens, linkedin, maigret_src, numint_src
 from .sources.base import SkipSource, SourceResult
 
@@ -27,7 +28,7 @@ log = logging.getLogger(__name__)
 
 DEADLINE_S = 110.0        # sources (stages 1-2)
 TOTAL_DEADLINE_S = 170.0  # whole scan including the AI report
-TIMEOUTS = {"google": 15, "email": 60, "accounts": 100, "breaches": 15, "instagram": 120, "facebook": 120, "photos": 50, "linkedin": 30, "gravatar": 10, "phone": 45}
+TIMEOUTS = {"google": 15, "email": 60, "accounts": 100, "breaches": 15, "instagram": 120, "facebook": 120, "photos": 50, "linkedin": 30, "gravatar": 10, "phone": 45, "wayback": 20}
 IG_CAP = 2
 ACCOUNT_KEYS = ("email", "accounts", "gravatar", "phone")  # email first: its sensitive entry wins a same-site duplicate
 HIBP_ENABLED = False  # Have I Been Pwned is switched off for now; flip to True to bring it back
@@ -106,6 +107,7 @@ DEFAULT_SOURCES: dict[str, Source] = {
     "instagram": lambda c: instagram.run(c["urls"], c["settings"], c["client"], via=c["via"]),
     "linkedin": lambda c: linkedin.run(c["urls"], c["inp"], c["settings"], c["client"]),
     "photos": lambda c: lens.run(c["urls"], c["settings"], c["client"]),
+    "wayback": lambda c: wayback_src.run(c["urls"], c["settings"], c["client"]),
     "facebook": lambda c: facebook.run(c["urls"], c["settings"], c["client"], via=next(iter(c["via"].values()), "username")),
 }
 
@@ -282,6 +284,8 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
                         "sensitive_items": r.extra.get("sensitive_items", [])})
         if r.key in ("instagram", "facebook") and r.state == "done":
             timestamps.extend(t for t in r.extra.get("timestamps", []) if isinstance(t, str))
+        if r.key == "wayback" and r.state == "done":
+            out.append({"type": "archive", "items": list(r.extra.get("archive", []))})
         if r.key == "instagram" and r.state == "done":
             places.extend(r.extra.get("places", []))
             private.extend(u for u in r.extra.get("private", []) if u not in private)
@@ -356,6 +360,12 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
                     if e.source == "instagram" and e.via == "provided" and e.meta.get("kind") == "profile" and e.meta.get("pic")]
         if own_pics and loop.time() < deadline:
             yield start("photos", urls=own_pics)
+            async for e in drain():
+                yield e
+
+        # ---- Stage 2c: the user's own pages in the Internet Archive
+        if (arch := archive_candidates(store, inp, conf_ig + conf_fb + conf_li)) and loop.time() < deadline:
+            yield start("wayback", urls=arch)
             async for e in drain():
                 yield e
 

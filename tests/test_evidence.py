@@ -93,3 +93,44 @@ def test_strong_merge_drops_via_username():
     s.add([ev("accounts", "https://github.com/dana_levi", via="username", meta={"likely_you": False})])
     e = s.all()[0]
     assert e.via == "username" and "via_username" not in e.meta
+
+
+def test_archive_order_and_cap():
+    from app.evidence import ARCHIVE_CAP, archive_candidates
+    from app.inputs import ScanInput
+    s = EvidenceStore()
+    s.add([ev("accounts", "https://gh.com/likely", via="username", meta={"likely_you": True}),
+           ev("gravatar", "https://gravatar.com/dl", via="email"),
+           ev("accounts", "https://a.com/u1", via="username"), ev("accounts", "https://b.com/u2", via="username")])
+    out = archive_candidates(s, ScanInput(name="Dana", usernames=["dl"]),
+                             ["https://www.instagram.com/picked/", "https://www.facebook.com/fbme"])
+    assert ARCHIVE_CAP == 5
+    assert out == ["https://www.instagram.com/picked/", "https://www.facebook.com/fbme", "https://www.instagram.com/dl/",
+                   "https://gh.com/likely", "https://gravatar.com/dl"]
+
+
+def test_archive_dedupes_by_norm_url():
+    from app.evidence import archive_candidates
+    from app.inputs import ScanInput
+    s = EvidenceStore()
+    s.add([ev("accounts", "https://instagram.com/dl", via="username", meta={"likely_you": True})])
+    assert archive_candidates(s, ScanInput(usernames=["dl"]), ["https://www.instagram.com/dl/"]) == ["https://www.instagram.com/dl/"]
+
+
+def test_archive_never_third_party():
+    from app.evidence import archive_candidates
+    from app.inputs import ScanInput
+    s = EvidenceStore()
+    s.add([ev("photos", "https://x.com/a", via="photo_match"), ev("linkedin", "https://blog.com/m", via="mention"),
+           ev("accounts", "https://gh.com/d", via="derived", meta={"likely_you": True}),
+           ev("google", "https://www.instagram.com/namesake/", via="name")])
+    assert archive_candidates(s, ScanInput(name="Dana"), []) == []
+
+
+def test_archive_exact_handle_only():
+    from app.evidence import archive_candidates
+    from app.inputs import ScanInput
+    s = EvidenceStore()
+    s.add([ev("accounts", "https://www.instagram.com/dl/", via="username", meta={"likely_you": True})])
+    out = archive_candidates(s, ScanInput(usernames=["dl"], instagram="dana.real"), ["https://www.instagram.com/picked/"])
+    assert [u for u in out if "instagram.com" in u] == ["https://www.instagram.com/dana.real/"] and out[0] == "https://www.instagram.com/dana.real/"

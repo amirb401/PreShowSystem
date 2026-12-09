@@ -195,3 +195,8 @@ async def test_refusal_gives_error(monkeypatch, settings):
     monkeypatch.setattr("app.analyze._text_stream", fake_text)
     out = [o async for o in stream_findings(EvidenceStore(), [], ScanInput(name="Dana"), settings)]
     assert out == [{"type": "tip", "text": "a"}, {"type": "error", "text": REFUSAL_MESSAGE}]
+
+
+def test_prompt_has_wayback_letter_and_order():
+    from app import prompt
+    assert "- W = גרסאות ישנות של דפים שלו בארכיון האינטרנט" in prompt.SYSTEM_PROMPT and "wayback" in prompt._ORDER

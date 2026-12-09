@@ -116,3 +116,31 @@ def social_candidates(store: EvidenceStore, platform: str, provided: list[str]) 
             seen.add(handle)
             out.append(e.url)
     return out[:_CAPS[platform]]
+
+
+ARCHIVE_CAP = 5
+
+
+def _is_ig(url: str) -> bool:
+    return norm_url(url).startswith("instagram.com")
+
+
+def archive_candidates(store: EvidenceStore, inp, confirmed: list[str]) -> list[str]:
+    """The user's own pages to look up in the Internet Archive. Never third-party pages
+    (Lens matches, LinkedIn mentions, Maigret recursive hits, name-only results)."""
+    own = [u for u in confirmed if any(profile_handle(u, p) for p in ("instagram", "facebook", "linkedin"))]
+    typed = [f"https://www.instagram.com/{u}/" for u in inp.usernames]
+    items = [e for e in store.all() if e.url and e.via in STRONG_VIA and e.via != "derived"]
+    urls = own + typed
+    urls += [e.url for e in items if e.source == "accounts" and e.meta.get("likely_you")]
+    urls += [e.url for e in items if e.source == "gravatar"]
+    urls += [e.url for e in items if e.source == "accounts" and e.via == "username"]
+    if inp.instagram:  # D1: the exact handle is the only Instagram page
+        urls = [f"https://www.instagram.com/{inp.instagram}/"] + [u for u in urls if not _is_ig(u)]
+    out, seen = [], set()
+    for u in urls:
+        k = norm_url(u)
+        if k and k not in seen:
+            seen.add(k)
+            out.append(u)
+    return out[:ARCHIVE_CAP]

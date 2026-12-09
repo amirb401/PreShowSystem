@@ -294,6 +294,11 @@
       <ul class="list" id="habitsList"></ul>
     </div>
 
+    <div id="archiveWrap" class="hidden">
+      <div class="section-title">🗄️ מה נשמר עליך בארכיון האינטרנט</div>
+      <ul class="list" id="archiveList"></ul>
+    </div>
+
     <div id="tipsWrap" class="hidden">
       <div class="section-title">מה לעשות עכשיו</div>
       <ol class="tips" id="tips"></ol>
@@ -339,7 +344,7 @@
   const RISK = { high: "סיכון גבוה", medium: "סיכון בינוני", low: "סיכון נמוך" };
   const SOURCES = {
     google: "גוגל", accounts: "חשבונות לפי שם משתמש", email: "אתרים שהמייל רשום בהם",
-    breaches: "דליפות מידע", instagram: "אינסטגרם", facebook: "פייסבוק", photos: "תמונת הפרופיל שלך ברשת", linkedin: "לינקדאין", gravatar: "Gravatar", phone: "מספר הטלפון",
+    breaches: "דליפות מידע", instagram: "אינסטגרם", facebook: "פייסבוק", photos: "תמונת הפרופיל שלך ברשת", linkedin: "לינקדאין", gravatar: "Gravatar", phone: "מספר הטלפון", wayback: "ארכיון האינטרנט",
   };
 
   function show(step) {
@@ -543,8 +548,8 @@
     return setInterval(tick, 1000);
   }
   function resetReport() {
-    ["facts", "tips", "sources", "checklist", "accList", "brList", "plList", "detList", "phList", "bdLinks", "sensList", "habitsList", "phLine"].forEach((id) => $(id).replaceChildren());
-    ["tipsWrap", "srcWrap", "extra", "accWrap", "brWrap", "plWrap", "accSensitive", "brNone", "detWrap", "portrait", "phWrap", "phNone", "phLine", "bdWrap", "sensWrap", "habitsWrap"].forEach((id) => $(id).classList.add("hidden"));
+    ["facts", "tips", "sources", "checklist", "accList", "brList", "plList", "detList", "phList", "bdLinks", "sensList", "habitsList", "archiveList", "phLine"].forEach((id) => $(id).replaceChildren());
+    ["tipsWrap", "srcWrap", "extra", "accWrap", "brWrap", "plWrap", "accSensitive", "brNone", "detWrap", "portrait", "phWrap", "phNone", "phLine", "bdWrap", "sensWrap", "habitsWrap", "archiveWrap"].forEach((id) => $(id).classList.add("hidden"));
     $("sensWrap").open = false;
     state.sens = { accounts: [], breaches: [] };
     sources = new Map(); checkRows = {};
@@ -757,6 +762,17 @@
     if (hours.length) list.appendChild(el("li", null, `השעות שבהן את/ה הכי פעיל/ה: ${hours.join(", ")}.`));
     $("habitsWrap").classList.toggle("hidden", !list.childNodes.length);
   }
+  function renderArchive(o) {
+    const list = $("archiveList"); list.replaceChildren();
+    (o.items || []).forEach((a) => {
+      if (!a || typeof a.url !== "string") return;
+      const li = el("li");
+      li.append(`${a.url} · ${Number(a.count) || 0} · ${a.oldest || ""}–${a.newest || ""} `);
+      if (safeUrl(a.oldest_url)) li.append(link(a.oldest_url, "הגרסה הראשונה"));
+      list.appendChild(li);
+    });
+    $("archiveWrap").classList.toggle("hidden", !list.childNodes.length);
+  }
   function renderPhone(o) {
     $("phList").replaceChildren();
     const line = o.line || null;
@@ -818,6 +834,7 @@
     else if (o.type === "phone") renderPhone(o);
     else if (o.type === "birthday") renderBirthday(o);
     else if (o.type === "habits") renderHabits(o);
+    else if (o.type === "archive") renderArchive(o);
     else if (o.type === "portrait") {
       $("portraitLook").textContent = o.appearance || "";
       $("portraitLife").textContent = o.life || "";

@@ -48,3 +48,12 @@ def test_frontend_phone_kinds():
     html = Path("static/index.html").read_text(encoding="utf-8")
     assert '"registered"' in html and '"unchecked"' in html and 'phone: "מספר הטלפון"' in html
     assert "ספק: " in html and "(לפי הקידומת; ייתכן שהמספר הועבר)" in html and html.count("innerHTML") == 0
+
+
+def test_frontend_archive():
+    html = Path("static/index.html").read_text(encoding="utf-8")
+    reset = html.split("function resetReport")[1].split("\n  }")[0]
+    assert 'id="archiveWrap"' in html and 'wayback: "ארכיון האינטרנט"' in html and "🗄️ מה נשמר עליך בארכיון האינטרנט" in html
+    assert "archiveWrap" in reset and "archiveList" in reset and 'o.type === "archive"' in html and html.count("innerHTML") == 0
+    render = html.split("function renderArchive")[1].split("\n  }")[0]
+    assert "oldest_url" in render and "safeUrl" in render
