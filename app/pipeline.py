@@ -8,13 +8,14 @@ from pathlib import Path
 from typing import AsyncIterator, Awaitable, Callable
 from urllib.parse import urlsplit
 
+import anyio
 import httpx
 
 from .analyze import stream_findings
 from .candidates import fetch_image
 from .config import Settings
 from .birthday import detect_birthday
-from .evidence import Evidence, EvidenceStore, norm_url, profile_handle, social_candidates
+from .evidence import PREFIX, Evidence, EvidenceStore, norm_url, profile_handle, social_candidates
 from .inputs import ScanInput
 from .phone import mask_phone
 from .phone_checks import breach_items, partial_items, text_exposure
@@ -30,6 +31,7 @@ IG_CAP = 2
 ACCOUNT_KEYS = ("email", "accounts", "gravatar")  # email first: its sensitive entry wins a same-site duplicate
 HIBP_ENABLED = False  # Have I Been Pwned is switched off for now; flip to True to bring it back
 FB_CAP = 1
+CANCEL_WAIT_S = 5  # cancelled tasks get this long to finish before we stop waiting
 
 
 _CONFIRMED_VIA = {"phone", "email", "provided"}
@@ -178,9 +180,37 @@ async def portrait_photos(store: EvidenceStore, client) -> list[dict]:
     return photos
 
 
+_LIST_FIELDS = ("places", "private", "timestamps", "archive", "breaches", "sensitive_items", "matches")
+
+
+def validate_result(r: SourceResult) -> None:
+    """Raises TypeError when a source's result is malformed, so it fails only that source."""
+    extra = r.extra
+    if not isinstance(extra, dict):
+        raise TypeError("extra is not a dict")
+    if not isinstance(r.evidence, list) or not all(
+            isinstance(e, Evidence) and e.source in PREFIX and isinstance(e.url, str) for e in r.evidence):
+        raise TypeError("bad evidence")
+    if r.key in ACCOUNT_KEYS and "accounts" in extra:
+        acc = extra["accounts"]
+        if not isinstance(acc, list) or not all(
+                isinstance(a, dict) and isinstance(a.get("url", ""), str)
+                and isinstance(a.get("fields", {}), dict) for a in acc):
+            raise TypeError("bad accounts")
+    if "sensitive_count" in extra and (type(extra["sensitive_count"]) is not int):
+        raise TypeError("bad sensitive_count")
+    if any(k in extra and not isinstance(extra[k], list) for k in _LIST_FIELDS):
+        raise TypeError("expected a list")
+    if "phone" in extra and not isinstance(extra["phone"], dict):
+        raise TypeError("bad phone")
+
+
 async def _run_one(key: str, fn: Source, ctx: dict) -> SourceResult:
     try:
-        return await asyncio.wait_for(fn(ctx), TIMEOUTS[key])
+        r = await asyncio.wait_for(fn(ctx), TIMEOUTS[key])
+        if r.state == "done":
+            validate_result(r)
+        return r
     except SkipSource as e:
         return SourceResult(key=key, state="skipped", note=str(e))
     except (asyncio.TimeoutError, TimeoutError):
@@ -205,7 +235,8 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
     places: list[dict] = []
     private: list[str] = []
     phone_extra = {"partial": [], "breach": []}
-    tasks: dict[asyncio.Task, str] = {}
+    tasks: dict[asyncio.Task, str] = {}  # running tasks drain() still reports on
+    spawned: list[asyncio.Task] = []      # every task, so cleanup also waits for deadline-cancelled ones
     loop = asyncio.get_running_loop()
     deadline = loop.time() + DEADLINE_S
     total_deadline = loop.time() + TOTAL_DEADLINE_S
@@ -250,127 +281,134 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             out.append({"type": "places", "items": list(places), "private": list(private)})
         return out
 
-    async with httpx.AsyncClient(follow_redirects=True) as client:
-        base_ctx = {"inp": inp, "settings": settings, "client": client, "tmp_dir": tmp.name, "urls": [], "via": {}}
+    client = httpx.AsyncClient(follow_redirects=True)
+    base_ctx = {"inp": inp, "settings": settings, "client": client, "tmp_dir": tmp.name, "urls": [], "via": {}}
 
-        def start(key: str, **extra) -> dict:
-            t = asyncio.create_task(_run_one(key, sources[key], {**base_ctx, **extra}))
-            tasks[t] = key
-            return {"type": "source", "key": key, "state": "running"}
+    def start(key: str, **extra) -> dict:
+        t = asyncio.create_task(_run_one(key, sources[key], {**base_ctx, **extra}))
+        tasks[t] = key
+        spawned.append(t)
+        return {"type": "source", "key": key, "state": "running"}
 
-        async def drain():
-            """Yield events as tasks finish; on the overall deadline, cancel the rest as timed out."""
-            pending = set(tasks)
-            while pending:
-                remaining = deadline - loop.time()
-                done, pending = await asyncio.wait(pending, timeout=max(0, remaining),
-                                                   return_when=asyncio.FIRST_COMPLETED)
-                for t in done:
-                    tasks.pop(t, None)
-                    r = t.result()
-                    for e in result_events(r):
-                        yield e
-                    if (d := await details_event(r, client)) is not None:
-                        yield d
-                if not done and pending:
-                    for t in pending:
-                        t.cancel()
-                        key = tasks.pop(t)
-                        for e in result_events(SourceResult(key=key, state="failed", note="timeout")):
-                            yield e
-                    pending = set()
-
-        try:
-            # ---- Stage 1
-            conf_ig, conf_fb = filter_confirmed(confirmed)
-            ig_urls = stage1_instagram(inp, conf_ig)
-            starts = [start(k) for k in ("google", "accounts", "email", "gravatar") + (("breaches",) if HIBP_ENABLED else ())]
-            if ig_urls:
-                starts.append(start("instagram", urls=ig_urls, via={u: "provided" for u in ig_urls}))
-            if conf_fb:
-                starts.append(start("facebook", urls=conf_fb, via={u: "provided" for u in conf_fb}))
-            if conf_li := filter_linkedin(confirmed):
-                starts.append(start("linkedin", urls=conf_li))
-            for e in starts:
-                yield e
-            async for e in drain():
-                yield e
-
-            # ---- Stage 2: social accounts discovered through strong identifiers only
-            scraped = {_handle(u) for u in ig_urls}
-            more_ig = [u for u in social_candidates(store, "instagram", []) if _handle(u) not in scraped]
-            more_ig = [] if inp.instagram else more_ig[:max(0, IG_CAP - len(ig_urls))]
-            fb = [] if conf_fb else social_candidates(store, "facebook", [])
-            via_of = {e.url: e.via for e in store.all()}
-            stage2 = []
-            if more_ig and loop.time() < deadline:
-                stage2.append(start("instagram", urls=more_ig, via={u: via_of.get(u, "username") for u in more_ig}))
-            if fb and loop.time() < deadline:
-                stage2.append(start("facebook", urls=fb, via={u: via_of.get(u, "username") for u in fb}))
-            for e in stage2:
-                yield e
-            async for e in drain():
-                yield e
-
-            # ---- Stage 2b: where else do the user's own profile pictures appear?
-            own_pics = [e.meta["pic"] for e in store.all()
-                        if e.source == "instagram" and e.via == "provided" and e.meta.get("kind") == "profile" and e.meta.get("pic")]
-            if own_pics and loop.time() < deadline:
-                yield start("photos", urls=own_pics)
-                async for e in drain():
+    async def drain():
+        """Yield events as tasks finish; on the overall deadline, cancel the rest as timed out."""
+        pending = set(tasks)
+        while pending:
+            remaining = deadline - loop.time()
+            done, pending = await asyncio.wait(pending, timeout=max(0, remaining),
+                                               return_when=asyncio.FIRST_COMPLETED)
+            for t in done:
+                tasks.pop(t, None)
+                r = t.result()
+                for e in result_events(r):
                     yield e
+                if (d := await details_event(r, client)) is not None:
+                    yield d
+            if not done and pending:
+                for t in pending:  # cancelled, not awaited here: cleanup waits for them, bounded
+                    t.cancel()
+                    key = tasks.pop(t)
+                    for e in result_events(SourceResult(key=key, state="failed", note="timeout")):
+                        yield e
+                pending = set()
 
-            # ---- Accounts again: a link to a profile confirmed later (e.g. Instagram) can mark an account likely_you
-            if accounts and (final := accounts_items(accounts, store)) != last_accounts["items"]:
-                items, count = acc_sensitive_merged()
-                yield {"type": "accounts", "items": final, "sensitive_count": count, "sensitive_items": items}
+    try:
+        # ---- Stage 1
+        conf_ig, conf_fb = filter_confirmed(confirmed)
+        ig_urls = stage1_instagram(inp, conf_ig)
+        starts = [start(k) for k in ("google", "accounts", "email", "gravatar") + (("breaches",) if HIBP_ENABLED else ())]
+        if ig_urls:
+            starts.append(start("instagram", urls=ig_urls, via={u: "provided" for u in ig_urls}))
+        if conf_fb:
+            starts.append(start("facebook", urls=conf_fb, via={u: "provided" for u in conf_fb}))
+        if conf_li := filter_linkedin(confirmed):
+            starts.append(start("linkedin", urls=conf_li))
+        for e in starts:
+            yield e
+        async for e in drain():
+            yield e
 
-            # ---- Phone exposure, from everything collected so far
-            yield {"type": "phone", "items": text_exposure(store, inp.phone) + partial_items(phone_extra["partial"])
-                   + breach_items(phone_extra["breach"])}
+        # ---- Stage 2: social accounts discovered through strong identifiers only
+        scraped = {_handle(u) for u in ig_urls}
+        more_ig = [u for u in social_candidates(store, "instagram", []) if _handle(u) not in scraped]
+        more_ig = [] if inp.instagram else more_ig[:max(0, IG_CAP - len(ig_urls))]
+        fb = [] if conf_fb else social_candidates(store, "facebook", [])
+        via_of = {e.url: e.via for e in store.all()}
+        stage2 = []
+        if more_ig and loop.time() < deadline:
+            stage2.append(start("instagram", urls=more_ig, via={u: via_of.get(u, "username") for u in more_ig}))
+        if fb and loop.time() < deadline:
+            stage2.append(start("facebook", urls=fb, via={u: via_of.get(u, "username") for u in fb}))
+        for e in stage2:
+            yield e
+        async for e in drain():
+            yield e
 
-            # ---- Birthday, only from the user's own posts about their own birthday
-            if (bday := detect_birthday(store)):
-                yield {"type": "birthday", **bday}
-                y = f"/{bday['year']}" if bday["year"] else ""
-                store.add([Evidence(source="instagram" if "instagram.com" in bday["urls"][0] else "facebook",
-                                    title="birthday", url=bday["urls"][0], via="provided",
-                                    text=f"ESTIMATED BIRTHDAY (from the user's own posts): {bday['day']}/{bday['month']}{y},"
-                                         f" confidence {bday['confidence']}")])
+        # ---- Stage 2b: where else do the user's own profile pictures appear?
+        own_pics = [e.meta["pic"] for e in store.all()
+                    if e.source == "instagram" and e.via == "provided" and e.meta.get("kind") == "profile" and e.meta.get("pic")]
+        if own_pics and loop.time() < deadline:
+            yield start("photos", urls=own_pics)
+            async for e in drain():
+                yield e
 
-            # ---- Stage 3: analysis
-            if not store.all() and not images:
-                yield {"type": "summary", "score": 1, "headline": NOTHING_FOUND}
-            elif not settings.ai_key:
-                yield {"type": "error", "text": f"חסר מפתח AI ({settings.ai_key_name}). הוסיפו אותו ב'⚙️ המפתחות שלי' בעמוד הראשון. הרשימות למטה עדיין נכונות."}
-            else:
-                yield {"type": "status", "text": "מנתחים את כל מה שמצאנו…"}
-                photos = await portrait_photos(store, client)
-                # The AI gets only the total count of sensitive hits, never their names (D6).
-                agen = analyzer(store, images, inp, settings, photos=photos,
-                                sensitive_count=acc_sensitive_merged()[1] + breaches_sensitive["count"])
-                try:
-                    while True:
-                        left = total_deadline - loop.time()
-                        if left <= 0:
-                            raise TimeoutError
-                        try:
-                            o = await asyncio.wait_for(agen.__anext__(), left)
-                        except StopAsyncIteration:
-                            break
-                        yield o
-                except (asyncio.TimeoutError, TimeoutError):
-                    yield {"type": "error", "text": "הניתוח לקח יותר מדי זמן. מה שמופיע כאן נכון, אבל ייתכן שחסרים ממצאים."}
-                except Exception as e:
-                    log.warning("analysis failed: %s", type(e).__name__)
-                    yield {"type": "error", "text": "הניתוח נכשל. הרשימות למטה עדיין נכונות. נסו שוב בעוד רגע."}
-                finally:
-                    await agen.aclose()
-            yield {"type": "done"}
+        # ---- Accounts again: a link to a profile confirmed later (e.g. Instagram) can mark an account likely_you
+        if accounts and (final := accounts_items(accounts, store)) != last_accounts["items"]:
+            items, count = acc_sensitive_merged()
+            yield {"type": "accounts", "items": final, "sensitive_count": count, "sensitive_items": items}
+
+        # ---- Phone exposure, from everything collected so far
+        yield {"type": "phone", "items": text_exposure(store, inp.phone) + partial_items(phone_extra["partial"])
+               + breach_items(phone_extra["breach"])}
+
+        # ---- Birthday, only from the user's own posts about their own birthday
+        if (bday := detect_birthday(store)):
+            yield {"type": "birthday", **bday}
+            y = f"/{bday['year']}" if bday["year"] else ""
+            store.add([Evidence(source="instagram" if "instagram.com" in bday["urls"][0] else "facebook",
+                                title="birthday", url=bday["urls"][0], via="provided",
+                                text=f"ESTIMATED BIRTHDAY (from the user's own posts): {bday['day']}/{bday['month']}{y},"
+                                     f" confidence {bday['confidence']}")])
+
+        # ---- Stage 3: analysis
+        if not store.all() and not images:
+            yield {"type": "summary", "score": 1, "headline": NOTHING_FOUND}
+        elif not settings.ai_key:
+            yield {"type": "error", "text": f"חסר מפתח AI ({settings.ai_key_name}). הוסיפו אותו ב'⚙️ המפתחות שלי' בעמוד הראשון. הרשימות למטה עדיין נכונות."}
+        else:
+            yield {"type": "status", "text": "מנתחים את כל מה שמצאנו…"}
+            photos = await portrait_photos(store, client)
+            # The AI gets only the total count of sensitive hits, never their names (D6).
+            agen = analyzer(store, images, inp, settings, photos=photos,
+                            sensitive_count=acc_sensitive_merged()[1] + breaches_sensitive["count"])
+            try:
+                while True:
+                    left = total_deadline - loop.time()
+                    if left <= 0:
+                        raise TimeoutError
+                    try:
+                        o = await asyncio.wait_for(agen.__anext__(), left)
+                    except StopAsyncIteration:
+                        break
+                    yield o
+            except (asyncio.TimeoutError, TimeoutError):
+                yield {"type": "error", "text": "הניתוח לקח יותר מדי זמן. מה שמופיע כאן נכון, אבל ייתכן שחסרים ממצאים."}
+            except Exception as e:
+                log.warning("analysis failed: %s", type(e).__name__)
+                yield {"type": "error", "text": "הניתוח נכשל. הרשימות למטה עדיין נכונות. נסו שוב בעוד רגע."}
+            finally:
+                await agen.aclose()
+        yield {"type": "done"}
+    finally:
+        try:
+            # Starlette cancels the streaming task through an anyio cancel scope, which re-cancels
+            # every await in the scope; shield cleanup so it actually runs.
+            with anyio.CancelScope(shield=True):
+                for t in spawned:
+                    t.cancel()
+                if spawned:
+                    await asyncio.wait(spawned, timeout=CANCEL_WAIT_S)
+                await client.aclose()
         finally:
-            for t in list(tasks):
-                t.cancel()
-            if tasks:
-                await asyncio.gather(*tasks, return_exceptions=True)
             tmp.cleanup()
             log.info("scan end %s evidence=%d", mask_phone(inp.phone), len(store.all()))

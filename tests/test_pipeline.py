@@ -1,7 +1,10 @@
 import asyncio
 import json
+import logging
+import time
 from pathlib import Path
 
+import anyio
 import pytest
 
 from app import pipeline
@@ -540,3 +543,114 @@ def test_accounts_items_link_never_marks_derived():
            "via_username": "dana_levi", "fields": {"links": ["https://instagram.com/dl"]}}
     assert pipeline.accounts_items([acc], s)[0]["likely_you"] is False
     assert s.get("A1").meta["likely_you"] is False
+
+
+def _final(evs, key):
+    return [e for e in evs if e["type"] == "source" and e["key"] == key][-1]
+
+
+async def test_malformed_extra_fails_that_source_only(settings, caplog):
+    caplog.set_level(logging.INFO)
+    srcs, _ = make_sources(accounts={"result": SourceResult("accounts", "done", [], 0, extra={"accounts": "oops", "sensitive_count": 0})},
+                           email={"result": SourceResult("email", "done", [], 0, extra={"accounts": [], "sensitive_count": "lots"})})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    for k in ("accounts", "email"):
+        assert _final(evs, k) == {"type": "source", "key": k, "state": "failed", "count": 0, "note": "error"}
+    assert _final(evs, "google")["state"] == "done"
+    assert evs[-1] == {"type": "done"} and "oops" not in caplog.text and "lots" not in caplog.text
+
+
+@pytest.mark.parametrize("res", [
+    SourceResult("google", "done", extra="x"),
+    SourceResult("google", "done", ["not evidence"]),
+    SourceResult("google", "done", [ev("nosuch", "https://a.com")]),
+    SourceResult("google", "done", [ev("google", None)]),
+    SourceResult("accounts", "done", extra={"accounts": ["x"]}),
+    SourceResult("accounts", "done", extra={"accounts": [{"url": 1}]}),
+    SourceResult("gravatar", "done", extra={"accounts": [{"url": "u", "fields": "f"}]}),
+    SourceResult("breaches", "done", extra={"sensitive_count": True}),
+    SourceResult("breaches", "done", extra={"sensitive_count": "3"}),
+    *[SourceResult("instagram", "done", extra={k: "x"}) for k in
+      ("places", "private", "timestamps", "archive", "breaches", "sensitive_items", "matches")],
+    SourceResult("phone", "done", extra={"phone": []}),
+])
+def test_validate_result_rejects(res):
+    with pytest.raises(TypeError):
+        pipeline.validate_result(res)
+
+
+def test_validate_result_accepts_real_shapes():
+    for r in (SourceResult("accounts", "done", [ev("accounts", "https://g.com/x", via="username")], 1,
+                           extra={"accounts": [{"site": "G", "url": "https://g.com/x", "fields": {"links": []}}],
+                                  "sensitive_count": 0, "sensitive_items": []}),
+              SourceResult("phone", "done", extra={"phone": {"registered": []}}),
+              SourceResult("google", "done")):
+        pipeline.validate_result(r)
+
+
+async def test_exception_text_never_in_events_or_logs(settings, caplog):  # B6 regression
+    caplog.set_level(logging.INFO)
+    srcs, _ = make_sources(google={"exc": RuntimeError("sk-ant-SECRET-123")})
+    evs = await collect(pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer))
+    assert _final(evs, "google")["note"] == "error"
+    assert "SECRET" not in json.dumps(evs, ensure_ascii=False) and "SECRET" not in caplog.text
+
+
+class FakeClient:
+    instances = []
+
+    def __init__(self, *a, **kw):
+        self.closed = False
+        FakeClient.instances.append(self)
+
+    async def aclose(self):
+        await asyncio.sleep(0)
+        self.closed = True
+
+
+async def test_anyio_cancel_scope_cleans_up(settings, monkeypatch):
+    monkeypatch.setattr(pipeline.httpx, "AsyncClient", FakeClient)
+    FakeClient.instances.clear()
+    seen, cancelled = {}, []
+
+    async def slow_accounts(ctx):
+        seen["tmp"] = Path(ctx["tmp_dir"])
+        try:
+            await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            cancelled.append(True)
+            raise
+
+    srcs, _ = make_sources(accounts=slow_accounts)
+
+    async def consume():
+        async for _ in pipeline.run_scan(INP, [], settings, sources=srcs, analyzer=fake_analyzer):
+            pass
+
+    async with anyio.create_task_group() as tg:  # how Starlette cancels a streaming body on disconnect
+        tg.start_soon(consume)
+        await asyncio.sleep(0.05)
+        tg.cancel_scope.cancel()
+    assert not seen["tmp"].exists() and cancelled == [True] and FakeClient.instances[0].closed
+
+
+async def test_cancel_wait_is_bounded(settings, monkeypatch):
+    monkeypatch.setattr(pipeline, "CANCEL_WAIT_S", 0.2)
+    monkeypatch.setattr(pipeline, "DEADLINE_S", 0.1)
+    release = asyncio.Event()
+
+    async def stubborn(ctx):
+        while not release.is_set():
+            try:
+                await asyncio.sleep(10)
+            except asyncio.CancelledError:
+                await release.wait()
+        return SourceResult("accounts", "done")
+
+    t = time.monotonic()
+    evs = await asyncio.wait_for(collect(pipeline.run_scan(INP, [], settings, sources=make_sources(accounts=stubborn)[0],
+                                                           analyzer=fake_analyzer)), 3)
+    assert time.monotonic() - t < 3
+    assert _final(evs, "accounts")["note"] == "timeout" and evs[-1] == {"type": "done"}
+    release.set()  # let the stubborn task end so the loop closes clean
+    await asyncio.sleep(0.01)
