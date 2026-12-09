@@ -26,6 +26,7 @@ def make_sources(**over):
         "google": rec("google", SourceResult("google", "done", [ev("google", "https://a.com", via="phone")], 1)),
         "accounts": rec("accounts", SourceResult("accounts", "done", [], 0, extra={"accounts": [{"site": "GitHub", "url": "https://github.com/dl", "certain": False}], "sensitive_count": 1})),
         "email": rec("email", SourceResult("email", "done", [], 0, extra={"accounts": [{"site": "spotify", "url": "https://spotify.com", "certain": True}], "sensitive_count": 0})),
+        "gravatar": rec("gravatar"),
         "breaches": rec("breaches", SourceResult("breaches", "done", [], 0, extra={"breaches": [], "sensitive_count": 0})),
         "instagram": rec("instagram", SourceResult("instagram", "done", [], 0, extra={"places": [{"place": "Bangkok", "date": "2025-07-15", "url": "https://www.instagram.com/p/B/"}], "private": []})),
         "facebook": rec("facebook"),
@@ -201,7 +202,7 @@ async def test_confirmed_ig_and_fb_scraped_in_stage1(settings, monkeypatch):
     evs = await collect(pipeline.run_scan(ScanInput(name="Dana Levi"), [], settings, sources=srcs, analyzer=fake_analyzer,
                                           confirmed=["https://www.instagram.com/dana.levi/", "https://www.facebook.com/dana.levi"]))
     running = [e["key"] for e in evs if e["type"] == "source" and e["state"] == "running"]
-    assert running[:6] == ["google", "accounts", "email", "breaches", "instagram", "facebook"]
+    assert running[:7] == ["google", "accounts", "email", "gravatar", "breaches", "instagram", "facebook"]
     assert calls["instagram"][0]["urls"] == ["https://www.instagram.com/dana.levi/"]
     assert calls["instagram"][0]["via"] == {"https://www.instagram.com/dana.levi/": "provided"}
     assert calls["facebook"][0]["urls"] == ["https://www.facebook.com/dana.levi"] and len(calls["facebook"]) == 1
@@ -385,3 +386,22 @@ async def test_exact_handle_blocks_discovered_ig(settings):
     inp = ScanInput(phone="+972501234567", instagram="dana.real")
     await collect(pipeline.run_scan(inp, ["https://www.instagram.com/picked/"], settings, sources=srcs, analyzer=fake_analyzer))
     assert [c["urls"] for c in calls["instagram"]] == [["https://www.instagram.com/dana.real/"]]
+
+
+async def test_gravatar_verified_ig_feeds_stage2(settings):
+    g = SourceResult("gravatar", "done", [ev("gravatar", "https://www.instagram.com/dana_gv/", via="email")], 1,
+                     extra={"accounts": [{"site": "Instagram", "url": "https://www.instagram.com/dana_gv/", "certain": True}]})
+    srcs, calls = make_sources(gravatar={"result": g})
+    evs = await collect(pipeline.run_scan(ScanInput(name="Dana Levi"), [], settings, sources=srcs, analyzer=fake_analyzer))
+    assert ["https://www.instagram.com/dana_gv/"] in [c["urls"] for c in calls["instagram"]]
+    sites = [i["site"] for e in evs if e["type"] == "accounts" for i in e["items"]]
+    assert "Instagram" in sites
+
+
+async def test_gravatar_disabled_skips():
+    import httpx
+    from app.config import Settings
+    from app.sources import gravatar
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(SkipSource):
+            await gravatar.run(ScanInput(name="D", email="d@example.com"), Settings(enable_gravatar=False), client)

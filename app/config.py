@@ -36,6 +36,7 @@ class Settings:
     maigret_cmd: str = ""
     numint_cmd: str = ""
     ghunt_cmd: str = ""
+    enable_gravatar: bool = True
 
     @property
     def ai_key(self) -> str:
@@ -109,4 +110,5 @@ def get_settings() -> Settings:
         maigret_cmd=e("MAIGRET_CMD"),
         numint_cmd=e("NUMINT_CMD"),
         ghunt_cmd=e("GHUNT_CMD"),
+        enable_gravatar=_flag("ENABLE_GRAVATAR"),
     )

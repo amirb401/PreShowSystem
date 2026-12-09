@@ -17,15 +17,16 @@ from .evidence import Evidence, EvidenceStore, profile_handle, social_candidates
 from .inputs import ScanInput
 from .phone import mask_phone
 from .phone_checks import breach_items, partial_items, text_exposure
-from .sources import facebook, google, hibp, holehe_src, instagram, lens, linkedin, maigret_src
+from .sources import facebook, google, gravatar, hibp, holehe_src, instagram, lens, linkedin, maigret_src
 from .sources.base import SkipSource, SourceResult
 
 log = logging.getLogger(__name__)
 
 DEADLINE_S = 110.0        # sources (stages 1-2)
 TOTAL_DEADLINE_S = 170.0  # whole scan including the AI report
-TIMEOUTS = {"google": 15, "email": 60, "accounts": 100, "breaches": 15, "instagram": 120, "facebook": 120, "photos": 50, "linkedin": 30}
+TIMEOUTS = {"google": 15, "email": 60, "accounts": 100, "breaches": 15, "instagram": 120, "facebook": 120, "photos": 50, "linkedin": 30, "gravatar": 10}
 IG_CAP = 2
+ACCOUNT_KEYS = ("accounts", "email", "gravatar")
 HIBP_ENABLED = False  # Have I Been Pwned is switched off for now; flip to True to bring it back
 FB_CAP = 1
 
@@ -57,6 +58,7 @@ DEFAULT_SOURCES: dict[str, Source] = {
     "google": lambda c: google.run(c["inp"], c["settings"], c["client"]),
     "accounts": lambda c: maigret_src.run(c["inp"], c["settings"], Path(c["tmp_dir"]), timeout=TIMEOUTS["accounts"] - 5),
     "email": lambda c: holehe_src.run(c["inp"], c["settings"]),
+    "gravatar": lambda c: gravatar.run(c["inp"], c["settings"], c["client"]),
     "breaches": lambda c: hibp.run(c["inp"], c["settings"], c["client"]),
     "instagram": lambda c: instagram.run(c["urls"], c["settings"], c["client"], via=c["via"]),
     "linkedin": lambda c: linkedin.run(c["urls"], c["inp"], c["settings"], c["client"]),
@@ -157,7 +159,7 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
     store = EvidenceStore()
     tmp = tempfile.TemporaryDirectory(prefix="scan-", ignore_cleanup_errors=True)
     accounts: list[dict] = []
-    acc_sensitive = {"accounts": 0, "email": 0}
+    acc_sensitive = {k: 0 for k in ACCOUNT_KEYS}
     places: list[dict] = []
     private: list[str] = []
     phone_extra = {"partial": [], "breach": []}
@@ -170,7 +172,7 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
     def result_events(r: SourceResult) -> list[dict]:
         store.add(r.evidence)
         out = [{"type": "source", "key": r.key, "state": r.state, "count": r.count, "note": r.note}]
-        if r.key in ("accounts", "email") and r.state == "done":
+        if r.key in ACCOUNT_KEYS and r.state == "done":
             accounts.extend(r.extra.get("accounts", []))
             acc_sensitive[r.key] = r.extra.get("sensitive_count", 0)
             out.append({"type": "accounts", "items": list(accounts), "sensitive_count": sum(acc_sensitive.values())})
@@ -221,7 +223,7 @@ async def run_scan(inp: ScanInput, images: list[dict], settings: Settings, *,
             # ---- Stage 1
             conf_ig, conf_fb = filter_confirmed(confirmed)
             ig_urls = stage1_instagram(inp, conf_ig)
-            starts = [start(k) for k in ("google", "accounts", "email") + (("breaches",) if HIBP_ENABLED else ())]
+            starts = [start(k) for k in ("google", "accounts", "email", "gravatar") + (("breaches",) if HIBP_ENABLED else ())]
             if ig_urls:
                 starts.append(start("instagram", urls=ig_urls, via={u: "provided" for u in ig_urls}))
             if conf_fb:

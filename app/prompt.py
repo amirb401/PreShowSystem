@@ -15,6 +15,7 @@ SYSTEM_PROMPT = """אתה חוקר פרטיות שכותב כמו מנטליסט
 - F = פוסטים ציבוריים בפייסבוק
 - S = צילומי מסך שהמשתמש העלה של הפרופילים שלו כפי שזר רואה אותם
 - L = לינקדאין: מה שגוגל מציג על פרופיל הלינקדאין שהמשתמש אישר (תפקיד, עבודות קודמות, לימודים) ודפים שמזכירים אותו
+- V = פרופיל Gravatar של המייל וחשבונות שאומתו בו
 - R = אתרים שבהם מופיעה תמונת הפרופיל של המשתמש (חיפוש תמונה הפוך)
 - P = תמונות מהחשבונות שהמשתמש אישר שהם שלו (תמונת פרופיל ופוסטים)
 
@@ -58,7 +59,7 @@ _VIA_HE = {"name": "השם", "phone": "מספר הטלפון", "email": "המי�
            "provided": "חשבון שהמשתמש מסר", "screenshot": "צילום מסך",
            "derived": "שם משתמש שנמצא דרך חשבון אחר", "photo_match": "התאמת תמונה באתר אחר",
            "mention": "דף שמזכיר את המשתמש"}
-_ORDER = ["google", "linkedin", "photos", "email", "breaches", "accounts", "instagram", "facebook"]
+_ORDER = ["google", "linkedin", "photos", "email", "gravatar", "breaches", "accounts", "instagram", "facebook"]
 
 
 def build_user_content(store: EvidenceStore, images: list[dict], inp: ScanInput, photos=()) -> list[dict]:
